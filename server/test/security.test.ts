@@ -181,6 +181,44 @@ describe('HTTP API security', () => {
     expect(res.body).not.toContain('secret');
   });
 
+  it('refuses a symlink inside the media directory that points outside it, and serves byte ranges', async () => {
+    env = await makeEnv();
+    const cookie = await login(env);
+    env.services.creative.importBundle(fixtureBundle());
+    const media = env.services.config.mediaDir;
+    fs.mkdirSync(media, { recursive: true });
+    fs.writeFileSync(path.join(env.dataDir, 'outside.txt'), 'outside secret');
+    fs.writeFileSync(path.join(media, 'take.mp4'), '0123456789');
+    let linked = true;
+    try {
+      fs.symlinkSync(path.join(env.dataDir, 'outside.txt'), path.join(media, 'link.mp4'));
+    } catch {
+      linked = false; // Windows without symlink privilege: the escape cannot be created at all.
+    }
+    const insert = env.services.db.prepare(`INSERT INTO assets (id, project_id, kind, file_name, mime, bytes, sha256, source, created_at) VALUES (?, 'PRJ-LAMPLIGHT', 'video', ?, 'video/mp4', 10, 'x', 'generated', 'now')`);
+    insert.run(`ast_${'1'.repeat(24)}`, 'link.mp4');
+    insert.run(`ast_${'2'.repeat(24)}`, 'take.mp4');
+    if (linked) {
+      const res = await env.app.inject({ url: `/api/assets/ast_${'1'.repeat(24)}/file`, headers: { cookie } });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).not.toContain('outside secret');
+    }
+    const ranged = await env.app.inject({ url: `/api/assets/ast_${'2'.repeat(24)}/file`, headers: { cookie, range: 'bytes=2-5' } });
+    expect(ranged.statusCode).toBe(206);
+    expect(ranged.body).toBe('2345');
+    expect(ranged.headers['content-range']).toBe('bytes 2-5/10');
+    const download = await env.app.inject({ url: `/api/assets/ast_${'2'.repeat(24)}/file?download=1`, headers: { cookie } });
+    expect(download.headers['content-disposition']).toBe('attachment; filename="take.mp4"');
+  });
+
+  it('revokes the session on logout', async () => {
+    env = await makeEnv();
+    const cookie = await login(env);
+    expect((await env.app.inject({ url: '/api/projects', headers: { cookie } })).statusCode).toBe(200);
+    await env.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...H, cookie } });
+    expect((await env.app.inject({ url: '/api/projects', headers: { cookie } })).statusCode).toBe(401);
+  });
+
   it('exposes Herdr agents read-only and refuses shell terminals and malformed addresses', async () => {
     env = await makeEnv();
     const cookie = await login(env);

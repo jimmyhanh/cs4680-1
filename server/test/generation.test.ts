@@ -47,6 +47,32 @@ describe('generation: budget gate and single paid path', () => {
     expect(env.services.budget.summary(projectId).reservedCredits).toBe(0.01);
   });
 
+  it('never lets reservations across shots exceed the cap', async () => {
+    env = await makeEnv();
+    // Cap 15 fits one 10-credit attempt but not two.
+    const { projectId, shotId, shotIds } = readyForGeneration(env, { cap: 15, allShots: true });
+    const other = { id: shotIds.find((id) => id !== shotId)! };
+    env.services.generation.requestAttempt(projectId, shotId);
+    expect(() => env.services.generation.requestAttempt(projectId, other.id)).toThrow(/remain/);
+    expect(env.services.budget.summary(projectId).reservedCredits).toBe(10);
+  });
+
+  it('keeps the attempt limit across a restart', async () => {
+    env = await makeEnv();
+    const { projectId, shotId } = readyForGeneration(env);
+    env.services.creative.setMaxAttempts(projectId, 1);
+    const job = env.services.generation.requestAttempt(projectId, shotId);
+    env.provider.statusQueue.push(async () => ({ status: 'failed', outputUrls: [] }));
+    await drain(env);
+    expect(env.services.generation.get(job.id).status).toBe('failed');
+    const { dataDir, dbPath } = env;
+    await env.close();
+    env = await makeEnv({ dataDir, dbPath });
+    env.services.creative.buildPromptPackage(projectId, shotId, { model: 'kling-3-pro-t2v' });
+    expect(() => env.services.generation.requestAttempt(projectId, shotId)).toThrow(/attempt/i);
+    expect(env.provider.submits).toHaveLength(0);
+  });
+
   it('prevents duplicate attempts for the same shot and enforces max_attempts', async () => {
     env = await makeEnv();
     const { projectId, shotId } = readyForGeneration(env);

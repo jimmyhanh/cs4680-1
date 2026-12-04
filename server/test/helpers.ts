@@ -139,20 +139,23 @@ export function fixtureBundle(id = 'PRJ-LAMPLIGHT'): Bundle {
  * text-to-video (Kling 3.0 Pro), builds its prompt package, records a cost and an approved budget,
  * then sets the project state directly. Gate logic itself is covered by creative.test.ts.
  */
-export function readyForGeneration(env: TestEnv, opts: { cap?: number; cost?: number; enabled?: boolean } = {}): { projectId: string; shotId: string } {
+export function readyForGeneration(env: TestEnv, opts: { cap?: number; cost?: number; enabled?: boolean; allShots?: boolean } = {}): { projectId: string; shotId: string; shotIds: string[] } {
   const { creative, budget, db } = env.services;
   const projectId = 'PRJ-LAMPLIGHT';
   const shotId = 'SC010-SH020';
   creative.importBundle(fixtureBundle(projectId));
-  const shot = creative.bundle(projectId).shots.find((s) => s.id === shotId)!;
-  creative.updateEntity(projectId, 'shots', shotId, { generation_kind: 'text_to_video', requirements: { needs_start_frame: false, needs_end_frame: false, needs_audio: false, needs_character_reference: false, max_duration_s: 15 } }, shot.rev);
-  creative.buildPromptPackage(projectId, shotId, { model: 'kling-3-pro-t2v' });
+  const shotIds = opts.allShots ? creative.bundle(projectId).shots.map((s) => s.id) : [shotId];
+  for (const id of shotIds) {
+    const shot = creative.bundle(projectId).shots.find((s) => s.id === id)!;
+    creative.updateEntity(projectId, 'shots', id, { generation_kind: 'text_to_video', requirements: { needs_start_frame: false, needs_end_frame: false, needs_audio: false, needs_character_reference: false, max_duration_s: 15 } }, shot.rev);
+    creative.buildPromptPackage(projectId, id, { model: 'kling-3-pro-t2v' });
+  }
   budget.setModelCost('kling-3-pro-t2v', opts.cost ?? 2, 'test fixture figure');
   budget.setBudget(projectId, { capCredits: opts.cap ?? 100, generationEnabled: opts.enabled ?? true, pilot: true, approvedNote: 'Owner approved in test' });
   const bundle = creative.bundle(projectId);
   bundle.project.state = 'in_generation';
   db.prepare("UPDATE projects SET bundle=?, state='in_generation' WHERE id=?").run(JSON.stringify(bundle), projectId);
-  return { projectId, shotId };
+  return { projectId, shotId, shotIds };
 }
 
 export async function login(env: TestEnv): Promise<string> {

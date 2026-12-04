@@ -7,7 +7,7 @@ import { SCHEMA_PATH } from '../creative/schema.js';
 import { PROJECT_STATES, ROLES } from '../creative/states.js';
 import { ENTITY_COLLECTIONS, type Bundle, type Json } from '../creative/types.js';
 import { CATALOG } from '../higgsfield/catalog.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
 
 const ProjectIdParam = z.object({ id: z.string().regex(/^PRJ-[A-Z0-9]+(?:-[A-Z0-9]+)*$/) });
 const ShotParam = ProjectIdParam.extend({ shotId: z.string().regex(/^SC[0-9]{3}[A-Z]?-SH[0-9]{3}[A-Z]?$/) });
@@ -334,8 +334,13 @@ function sendFile(reply: FastifyReply, mediaDir: string, relName: string, mime: 
   if (!file.startsWith(root + path.sep)) throw badRequest('invalid_path', 'Asset path escapes the media directory');
   let stat: fs.Stats;
   try {
-    stat = fs.statSync(file);
-  } catch {
+    // Resolve symlinks too: a link inside the media directory must not reach files outside it.
+    const realRoot = fs.realpathSync(root);
+    const realFile = fs.realpathSync(file);
+    if (!realFile.startsWith(realRoot + path.sep)) throw badRequest('invalid_path', 'Asset path escapes the media directory');
+    stat = fs.statSync(realFile);
+  } catch (err) {
+    if (err instanceof AppError) throw err;
     throw notFound('Media file');
   }
   if (!stat.isFile()) throw notFound('Media file');
