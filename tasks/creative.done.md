@@ -1,7 +1,7 @@
 # Creative Director: completion report
 
 Date: 2026-12-04 · Role: Creative Director (Herdr `t1k`, labelled `role=chief-creative-director`)
-Task sheet: `tasks/creative.md` · Status: **delivered for review**. No movie project is assigned yet. Nothing was generated.
+Task sheet: `tasks/creative.md` · Status: **revision 1 delivered for review** (t1j findings on cb6691e addressed). No movie project is assigned yet. Nothing was generated.
 
 ## Deliverables
 
@@ -16,9 +16,21 @@ Branch `feature/creative-workflow`, commit `cb6691e` (parent `7a8c2d6`), worktre
 | `templates/tools/creative_tools.py` | Reference validator (schema per file + merged cross-file and continuity checks) and reference §7 `assemble_prompt` |
 | `templates/tools/test_creative_tools.py` | 17 tests: fixture valid and unclaimed; templates valid together; rejections for bad IDs, wrong costume, dangling refs, env mismatch, missing wardrobe, over-long shot, approving a non-existent frame, upload without rights, hand-typed prompt, stale bible, vague revision, provider origin without request ID, runtime gate; dialogue and constraints kept out of the positive prompt |
 
+## Revision 1: t1j review of cb6691e
+
+| Finding | Fix | Regression test |
+|---|---|---|
+| Duplicate IDs within one array were collapsed by dict/set before detection | `duplicate_errors` reads raw arrays: characters, costumes, voices, props, environments, scenes, shots, storyboard frames, all reference requests, reviews; also duplicate written boards and prompt packages (shot + rev) | `test_duplicate_characters_in_same_array`, `test_duplicate_shots_in_same_array`, `test_duplicate_frames_refs_and_prompts` |
+| Reference checks ran after schema failure; missing required fields crashed (`KeyError`) | `validate_bundle` = schema, then references only if schema-valid. CLI prints `SKIPPED` and exits 1 after any schema failure. `safe_reference_errors` turns unexpected malformed input into an error line instead of a crash | `test_missing_required_fields_reported_not_crash`, `test_reference_checks_safe_on_malformed_input`, `test_cli_skips_references_after_schema_failure` |
+| Unpinned jsonschema | `templates/tools/requirements.txt` pins jsonschema 4.25.1 and its 5 dependencies; installed into a clean venv and ran the suite: OK | `test_missing_jsonschema_fails_closed` (missing library is a validation failure, never a silent pass) |
+
+I confirmed both bugs against the old code: old `reference_errors` returned no duplicate errors for duplicated characters/shots, and raised `KeyError: 'camera'` on a shot missing `camera`.
+
 ## Verification (actual results)
 
-- `python -m unittest discover -s templates/tools -v`: 17 tests, OK.
+- Revision 1: `python -m unittest discover -s templates/tools`: **24 tests OK** (system Python and clean venv from `requirements.txt`). Template set and fixture validate PASS.
+
+- Initial (cb6691e): 17 tests OK.
 - `python templates/tools/creative_tools.py validate templates/*.template.json`: 5 files schema PASS, cross-file PASS.
 - `python templates/tools/creative_tools.py validate templates/fixtures/illustrative-project.json`: PASS.
 - `python scripts/check_repository.py` (after staging): PASS. `python -m unittest discover -s tests`: OK.

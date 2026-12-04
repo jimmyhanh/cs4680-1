@@ -13,7 +13,7 @@ FIXTURE = ct.load(ct.FIXTURE_PATH)
 
 
 def errors(bundle):
-    return ct.schema_errors(bundle) + ct.reference_errors(bundle)
+    return ct.validate_bundle(bundle)
 
 
 class FixtureTests(unittest.TestCase):
@@ -38,6 +38,67 @@ class FixtureTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(Path(ct.__file__)), "validate", *files],
                                 capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout)
+
+
+class RobustnessTests(unittest.TestCase):
+    """Regressions for t1j review of cb6691e."""
+
+    def test_duplicate_characters_in_same_array(self):
+        b = copy.deepcopy(FIXTURE)
+        b["characters"].append(copy.deepcopy(b["characters"][0]))
+        msg = " | ".join(errors(b))
+        self.assertIn("duplicate id CHR-MARA", msg)
+        self.assertIn("duplicate id CST-MARA-01", msg)
+
+    def test_duplicate_shots_in_same_array(self):
+        b = copy.deepcopy(FIXTURE)
+        b["shots"].append(copy.deepcopy(b["shots"][0]))
+        self.assertIn("duplicate id SC010-SH010 (shots, shots)", " | ".join(errors(b)))
+
+    def test_duplicate_frames_refs_and_prompts(self):
+        b = copy.deepcopy(FIXTURE)
+        b["storyboard"]["frames"].append(copy.deepcopy(b["storyboard"]["frames"][0]))
+        b["storyboard"]["reference_requests"].append(copy.deepcopy(b["characters"][0]["reference_requests"][0]))
+        b["prompts"].append(copy.deepcopy(b["prompts"][0]))
+        msg = " | ".join(errors(b))
+        self.assertIn("duplicate id SB-SC010-SH010-START", msg)
+        self.assertIn("duplicate id REF-CHR-MARA-01", msg)
+        self.assertIn("duplicate prompt package SC010-SH020 rev 1", msg)
+
+    def test_missing_required_fields_reported_not_crash(self):
+        b = copy.deepcopy(FIXTURE)
+        del b["shots"][0]["camera"]
+        del b["scenes"][0]["wardrobe"]
+        out = errors(b)
+        self.assertTrue(any("'camera' is a required property" in e for e in out), out)
+        self.assertIn("reference/continuity checks skipped until schema errors are fixed", out)
+
+    def test_reference_checks_safe_on_malformed_input(self):
+        b = copy.deepcopy(FIXTURE)
+        del b["shots"][0]["camera"]
+        b["scenes"][0]["wardrobe"] = None
+        out = ct.safe_reference_errors(b)
+        self.assertEqual(len(out), 1)
+        self.assertIn("malformed bundle", out[0])
+
+    def test_cli_skips_references_after_schema_failure(self):
+        import tempfile
+        b = copy.deepcopy(FIXTURE)
+        del b["shots"][0]["camera"]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "bad.json"
+            path.write_text(json.dumps(b), encoding="utf-8")
+            r = subprocess.run([sys.executable, str(Path(ct.__file__)), "validate", str(path)],
+                               capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("SKIPPED", r.stdout)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_missing_jsonschema_fails_closed(self):
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {"jsonschema": None}):
+            out = ct.validate_bundle(copy.deepcopy(FIXTURE))
+        self.assertTrue(out and "jsonschema not installed" in out[0])
 
 
 class RejectionTests(unittest.TestCase):
