@@ -5,7 +5,7 @@ import { audit } from '../lib/audit.js';
 import { ceilCredits, fromCenti, toCenti } from '../services/budget.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import type { EventBus } from '../lib/events.js';
-import { assemblePrompt, isGateOnly, referenceErrors } from './rules.js';
+import { assemblePrompt, isGateOnly, referenceErrors, safeReferenceErrors } from './rules.js';
 import { bundleSchemaErrors, defSchemaErrors, idPattern, type DefName } from './schema.js';
 import {
   GATE_APPROVERS,
@@ -226,7 +226,7 @@ export class CreativeService {
       ...this.summary(r),
       bundle,
       screenplay: r['screenplay'],
-      warnings: referenceErrors(bundle),
+      warnings: safeReferenceErrors(bundle),
       next: next ? { state: next, gate: gateFor(next), approvers: GATE_APPROVERS[gateFor(next)] ?? [], blockers: this.gateBlockers(projectId, next) } : null,
       reopenTargets: reopenTargets(state),
       estimate: r['estimate'] ? (JSON.parse(r['estimate']) as Estimate) : null,
@@ -304,7 +304,9 @@ export class CreativeService {
   /** Import a full bundle (validated: schema + references, errors reported with JSON paths). */
   importBundle(bundle: Bundle, screenplay = ''): ProjectView {
     if (bundle?.project?.illustrative) throw badRequest('illustrative_import', 'Illustrative data can only be loaded through the explicit "load example" action');
-    const errors = [...bundleSchemaErrors(bundle), ...referenceErrors(bundle).filter((e) => !isGateOnly(e))];
+    // Schema first; reference checks only on schema-valid input (mirrors validate_bundle).
+    const schemaErrors = bundleSchemaErrors(bundle);
+    const errors = schemaErrors.length ? [...schemaErrors, 'reference/continuity checks skipped until schema errors are fixed'] : safeReferenceErrors(bundle).filter((e) => !isGateOnly(e));
     if (errors.length) throw new AppError(422, 'import_invalid', 'Import rejected', errors.slice(0, 100));
     if (this.db.prepare('SELECT 1 FROM projects WHERE id=?').get(bundle.project_id)) throw conflict('duplicate_id', `${bundle.project_id} already exists`);
     bundle.project.state = 'draft';

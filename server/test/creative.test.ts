@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { assemblePrompt, formatG, referenceErrors } from '../src/creative/rules.js';
+import { assemblePrompt, formatG, referenceErrors, safeReferenceErrors } from '../src/creative/rules.js';
 import { bundleSchemaErrors } from '../src/creative/schema.js';
 import type { Bundle } from '../src/creative/types.js';
 import { FIXTURE_PATH, fixtureBundle, makeEnv, type TestEnv } from './helpers.js';
@@ -32,6 +32,50 @@ describe('creative contract port (templates/tools/creative_tools.py)', () => {
     const errs = referenceErrors(b);
     expect(errs).toContain(`${b.shots[0]!.id}: unknown reference CST-NOBODY-01`);
     expect(errs.some((e) => e.includes('costume for CHR-MARA must be'))).toBe(true);
+  });
+
+  it('matches duplicate detection of the reference implementation (t1k 637ec80)', () => {
+    const dup = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+    const a = fixture();
+    a.characters.push(dup(a.characters[0]!));
+    const ma = referenceErrors(a).join(' | ');
+    expect(ma).toContain('duplicate id CHR-MARA');
+    expect(ma).toContain('duplicate id CST-MARA-01');
+    const b = fixture();
+    b.shots.push(dup(b.shots[0]!));
+    expect(referenceErrors(b).join(' | ')).toContain('duplicate id SC010-SH010 (shots, shots)');
+    const c = fixture();
+    c.storyboard.frames.push(dup(c.storyboard.frames[0]!));
+    c.storyboard.reference_requests.push(dup((c.characters[0]!['reference_requests'] as Record<string, unknown>[])[0]!));
+    c.prompts.push(dup(c.prompts[0]!));
+    const mc = referenceErrors(c).join(' | ');
+    expect(mc).toContain('duplicate id SB-SC010-SH010-START');
+    expect(mc).toContain('duplicate id REF-CHR-MARA-01');
+    expect(mc).toContain('duplicate prompt package SC010-SH020 rev 1');
+  });
+
+  it('never crashes on malformed bundles and checks references only after the schema passes', async () => {
+    const b = fixture();
+    delete (b.shots[0] as Record<string, unknown>)['camera'];
+    (b.scenes[0] as Record<string, unknown>)['wardrobe'] = null;
+    const out = safeReferenceErrors(b);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('malformed bundle');
+    const env = await makeEnv();
+    try {
+      const bad = fixtureBundle();
+      delete (bad.shots[0] as Record<string, unknown>)['camera'];
+      try {
+        env.services.creative.importBundle(bad);
+        expect.unreachable();
+      } catch (err) {
+        const details = (err as { details: string[] }).details;
+        expect(details.some((d) => d.includes('camera'))).toBe(true);
+        expect(details).toContain('reference/continuity checks skipped until schema errors are fixed');
+      }
+    } finally {
+      await env.close();
+    }
   });
 
   it('formats lens lengths like Python {:g}', () => {

@@ -17,6 +17,58 @@ const byId = <T extends Any>(xs: T[] | undefined): Map<string, T> => new Map((xs
 /** Runtime checks are gate checks (P4/P6), not save errors. */
 export const isGateOnly = (message: string): boolean => /\(gate P[0-9]+\)$/.test(message);
 
+/** Every declared ID with the group it was declared in, read from the raw arrays (mirrors raw_ids). */
+function rawIds(bundle: Bundle): [string, string][] {
+  const sb = (bundle.storyboard ?? {}) as Any;
+  const refsOf = (xs: Any[]) => xs.flatMap((e) => (e['reference_requests'] ?? []) as Any[]);
+  const groups: [string, Any[]][] = [
+    ['characters', (bundle.characters ?? []) as Any[]],
+    ['costumes', costumesOf(bundle)],
+    ['voices', (bundle.voices ?? []) as Any[]],
+    ['props', (bundle.props ?? []) as Any[]],
+    ['environments', (bundle.environments ?? []) as Any[]],
+    ['scenes', (bundle.scenes ?? []) as Any[]],
+    ['shots', (bundle.shots ?? []) as Any[]],
+    ['storyboard.frames', (sb['frames'] ?? []) as Any[]],
+    [
+      'reference_requests',
+      [
+        ...refsOf([...((bundle.characters ?? []) as Any[]), ...((bundle.props ?? []) as Any[]), ...((bundle.environments ?? []) as Any[])]),
+        ...refsOf(costumesOf(bundle)),
+        ...((sb['reference_requests'] ?? []) as Any[]),
+      ],
+    ],
+    ['reviews', (bundle.reviews ?? []) as Any[]],
+  ];
+  return groups.flatMap(([group, items]) => items.map((item): [string, string] => [item['id'] as string, group]));
+}
+
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Mirrors duplicate_errors: duplicate IDs across every group, duplicate written boards and prompt packages. */
+export function duplicateErrors(bundle: Bundle): string[] {
+  const errs: string[] = [];
+  const seen = new Map<string, string[]>();
+  for (const [id, group] of rawIds(bundle)) seen.set(id, [...(seen.get(id) ?? []), group]);
+  for (const [id, groups] of [...seen.entries()].sort((a, b) => cmp(a[0], b[0]))) if (groups.length > 1) errs.push(`duplicate id ${id} (${groups.join(', ')})`);
+  const boards = ((bundle.storyboard?.written_boards ?? []) as Any[]).map((b) => b['shot_id'] as string);
+  for (const s of [...new Set(boards.filter((x) => boards.filter((y) => y === x).length > 1))].sort(cmp)) errs.push(`duplicate written board for ${s}`);
+  const pkgs = ((bundle.prompts ?? []) as Any[]).map((p) => [p['shot_id'] as string, p['prompt_rev'] as number] as const);
+  const dupPkgs = new Map<string, readonly [string, number]>();
+  for (const k of pkgs) if (pkgs.filter((o) => o[0] === k[0] && o[1] === k[1]).length > 1) dupPkgs.set(`${k[0]} rev ${k[1]}`, k);
+  for (const [s, r] of [...dupPkgs.values()].sort((a, b) => cmp(a[0], b[0]) || a[1] - b[1])) errs.push(`duplicate prompt package ${s} rev ${r}`);
+  return errs;
+}
+
+/** Mirrors safe_reference_errors: malformed input yields a message instead of a crash. */
+export function safeReferenceErrors(bundle: Bundle): string[] {
+  try {
+    return referenceErrors(bundle);
+  } catch (err) {
+    return [`malformed bundle, reference checks aborted: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`];
+  }
+}
+
 export function referenceErrors(bundle: Bundle): string[] {
   const errs: string[] = [];
   const chars = byId(bundle.characters as Any[]);
@@ -28,9 +80,7 @@ export function referenceErrors(bundle: Bundle): string[] {
   const shots = byId(bundle.shots as Any[]);
   const frames = new Set(((bundle.storyboard?.frames ?? []) as Any[]).map((f) => f['id'] as string));
 
-  const allIds = [...chars.keys(), ...costumes.keys(), ...voices, ...props, ...envs, ...scenes.keys(), ...shots.keys()];
-  const dupes = [...new Set(allIds.filter((id, i) => allIds.indexOf(id) !== i))].sort();
-  errs.push(...dupes.map((i) => `duplicate id ${i}`));
+  errs.push(...duplicateErrors(bundle));
 
   const need = (ref: unknown, pool: { has(k: string): boolean }, where: string) => {
     if (ref !== null && ref !== undefined && !pool.has(ref as string)) errs.push(`${where}: unknown reference ${String(ref)}`);

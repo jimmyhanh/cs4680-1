@@ -42,14 +42,15 @@ All run locally on Windows, Node 22.20, on the final tree:
 | --- | --- |
 | `npm run lint` | exit 0 |
 | `npm run typecheck` (server and web) | exit 0 |
-| `npm test` | 46/46 Vitest tests pass. `test:media` SKIPPED: no media tests yet (t1m module not delivered) |
+| `npm test` | 48/48 Vitest tests pass. `test:media` SKIPPED: no media tests yet (t1m module not delivered) |
 | `npm run build` (Vite + tsc) | exit 0 |
 | `npm audit --audit-level=high` | 0 vulnerabilities |
 | `python scripts/check_repository.py`; `python -m unittest discover -s tests` | PASS; 6 tests OK |
+| t1k `templates/tools/test_creative_tools.py` | 24 tests OK |
 
 What the tests cover:
 
-- **Creative contract:** byte-exact prompts, schema and reference checks, gates, locks, reopen, staleness, illustrative isolation, vague-revision rejection.
+- **Creative contract:** byte-exact prompts, duplicate detection and schema-first validation matching t1k `637ec80`, schema and reference checks, gates, locks, reopen, staleness, illustrative isolation, vague-revision rejection.
 - **Budget and spending:** zero or disabled budget refuses; the cap holds across shots; tiny costs round up.
 - **Idempotency and failures:**
   - the persisted key is reused on resubmission;
@@ -90,4 +91,4 @@ What the tests cover:
 - `52cf77e` feat(server): backend, creative contract, generation pipeline, integrations, tests.
 - Merge of `origin/main` (QA application CI): EP-owned coordination files taken from `main` unchanged.
 - The website, hardening and this report are in the feature commit that follows them on this branch.
-- Includes t1k's creative-workflow commits, merged as `48e358c` into this branch, because the backend depends on that contract.
+- Includes t1k's creative-workflow branch (PR #1), merged up to `637ec80`, because the backend depends on that contract. Duplicate detection and schema-first validation are ported to match it.
