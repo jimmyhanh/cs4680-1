@@ -1,0 +1,8 @@
+# Production Engineer — Higgsfield and media pipeline
+Objective: implement the real centralized provider/media pipeline and verify official capabilities without spending credits.
+Dependencies: engineer t1q owns app/backend. Agree language, API contracts and module paths with engineer BEFORE code changes. Creative t1k supplies continuity rules; QA t1r reviews safeguards.
+Deliverables: inspect official Higgsfield documentation/model catalog and record dated evidence; server-only adapter with validated model/schema parameters, submit/status/cancel, persisted request IDs and errors, no blind POST retries. Central budget reservation, attempt caps, idempotency, ambiguous submission reconciliation, actual-cost recording when returned. Safe verified downloads, playable-media inspection, FFmpeg movie assembly and review gates. Surface missing credentials/FFmpeg honestly. Discover installed hc commands for real agent monitoring, with no arbitrary shell endpoint.
+Acceptance: offline provider fakes test network failure and concurrency without paid calls; unapproved budget always rejected; media paths restricted; downloads cannot cause SSRF or leak credentials; corrupt or unreviewed outputs cannot be marked complete. Installed integrations verified rather than invented. No account access claims without evidence.
+Budget: $0 initialization. Do not submit ANY paid generation requests or upload media externally.
+Output: agreed isolated provider/media modules, docs/integrations/ documentation, tests, tasks/production.done.md. Notify t1j with paths/results/commit/blockers.
+Git: coordinate bootstrap with t1j; isolated feature worktree after root exists; do not overwrite engineer files or change remote/TLS validation.
