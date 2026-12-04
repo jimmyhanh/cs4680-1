@@ -19,3 +19,5 @@ if (files.length === 0) {
 }
 const result = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--test', ...files], { stdio: 'inherit' });
 process.exit(result.status ?? 1);
+
+STUDIO_OWNER_PASSWORD_HASH=<printed scrypt hash>
