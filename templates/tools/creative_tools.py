@@ -195,11 +195,42 @@ def reference_errors(bundle):
         if bundle.get("prompts"):
             errs.append("prompt packages not checked until reference errors are fixed")
         return errs
+    errs += prompt_errors(bundle, shots)
+    return errs
+
+
+def current_revs(bundle):
+    revs = {}
+    for coll in ("characters", "voices", "props", "environments", "scenes", "shots"):
+        for e in bundle.get(coll, []):
+            revs[e["id"]] = e.get("rev")
+    for c in costumes_of(bundle):
+        revs[c["id"]] = c.get("rev")
+    return revs
+
+
+def prompt_errors(bundle, shots):
+    """§7 integrity of the CURRENT prompt package per shot.
+
+    Older prompt_revs are history (§3) and are never re-checked. The latest package is checked only
+    while every input it records is still at the recorded rev; if an input has moved on, the package
+    is stale (§3.4: the shot must be continuity_stale and the package rebuilt), which is not an error
+    that may block that rebuild.
+    """
+    if "project" not in bundle:
+        return []
+    errs = []
+    revs = current_revs(bundle)
+    latest = {}
     for pk in bundle.get("prompts", []):
-        if pk["shot_id"] in shots and "project" in bundle:
-            expected = assemble_prompt(bundle, shots[pk["shot_id"]])
-            if pk["sections"] != expected["sections"] or pk["prompt"] != expected["prompt"]:
-                errs.append(f"prompt for {pk['shot_id']} rev {pk['prompt_rev']} is not the deterministic assembly (§7)")
+        if pk["shot_id"] in shots and pk["prompt_rev"] >= latest.get(pk["shot_id"], {}).get("prompt_rev", 0):
+            latest[pk["shot_id"]] = pk
+    for shot_id, pk in sorted(latest.items()):
+        if any(revs.get(i["entity_id"]) != i["rev"] for i in pk.get("inputs", [])):
+            continue
+        expected = assemble_prompt(bundle, shots[shot_id])
+        if pk["sections"] != expected["sections"] or pk["prompt"] != expected["prompt"]:
+            errs.append(f"prompt for {shot_id} rev {pk['prompt_rev']} is not the deterministic assembly (§7)")
     return errs
 
 

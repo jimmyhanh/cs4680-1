@@ -101,6 +101,31 @@ class RobustnessTests(unittest.TestCase):
         self.assertTrue(out and "jsonschema not installed" in out[0])
 
 
+class PromptHistoryTests(unittest.TestCase):
+    """Regression for QA finding G (t1k on ab27752): history must never block a rebuild."""
+
+    def test_historical_prompt_package_not_rechecked(self):
+        b = copy.deepcopy(FIXTURE)
+        old = copy.deepcopy(b["prompts"][0])
+        old["prompt_rev"] = 1
+        old["prompt"] = "an older wording kept as history"
+        b["prompts"][0]["prompt_rev"] = 2
+        b["prompts"].insert(0, old)
+        self.assertEqual(errors(b), [])
+
+    def test_stale_latest_package_is_not_an_error_after_an_upstream_edit(self):
+        b = copy.deepcopy(FIXTURE)
+        shot = next(s for s in b["shots"] if s["id"] == "SC010-SH020")
+        shot["action"] = "Mara blows out the match instead."
+        shot["rev"] = 2  # the edit bumps the rev recorded in the package inputs
+        self.assertEqual(errors(b), [])
+
+    def test_current_package_still_must_match_assembly(self):
+        b = copy.deepcopy(FIXTURE)
+        b["prompts"][0]["prompt"] = "hand-typed"
+        self.assertIn("not the deterministic assembly", " | ".join(errors(b)))
+
+
 class RejectionTests(unittest.TestCase):
     def mutate(self, fn):
         b = copy.deepcopy(FIXTURE)
