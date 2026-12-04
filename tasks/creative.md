@@ -6,3 +6,5 @@ Acceptance: engineer can implement the workflow without ambiguous states; budget
 Budget: $0; no paid generations, media uploads or deployment.
 Output: docs/creative-workflow.md, templates/ as useful, tasks/creative.done.md with actual deliverables and review notes. Own only these paths. Notify t1j and engineer when available.
 Git: use feature worktree after bootstrap, or deliver scoped files for integration while root remains uncommitted; do not switch shared branch or stage others' work.
+
+Review revision (2026-12-04): detect duplicate IDs before dictionary/set conversion; add duplicate character and shot regression tests. Ensure malformed schema input yields validation errors rather than a reference-check traceback. Pin the jsonschema dependency for reproducibility. Executive Producer reran the existing 17 tests outside the sandbox: PASS; these additional uncovered cases must be addressed before acceptance.
