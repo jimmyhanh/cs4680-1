@@ -7,6 +7,8 @@ import { LiveHiggsfieldProvider, ProviderError, extractOutputUrls } from '../src
 import { GithubAdapter } from '../src/integrations/github.js';
 import { hashPassword, verifyPassword } from '../src/lib/auth.js';
 import { ceilCredits } from '../src/services/budget.js';
+import { selectProvider } from '../src/higgsfield/select.js';
+import { HerdrAdapter } from '../src/integrations/herdr.js';
 import { fixtureBundle, login, makeEnv, type TestEnv } from './helpers.js';
 
 let env: TestEnv | undefined;
@@ -86,11 +88,48 @@ describe('configuration and accounting', () => {
     expect(() => loadConfig({ HIGGSFIELD_MODE: 'live' })).toThrow(/HF_API_KEY_ID/);
   });
 
+  it('lists only rostered agents in the studio workspace (QA t1k finding D)', async () => {
+    const reads: string[] = [];
+    const herdr = new HerdrAdapter('', { roster: [{ address: 't1q', role: 'Full-Stack Engineer' }, { address: 't1k', role: 'Creative Director' }], workspace: 'Outbreak agency / 2' }, async (args) => {
+      if (args[0] === 'ls')
+        return JSON.stringify({
+          terminals: [
+            { address: 't1q', agent: 'claude-code', where: 'Outbreak agency / 2' },
+            { address: 't1k', agent: 'claude-code', where: 'Personal / 1' },
+            { address: 't9', agent: 'ssh', where: 'Outbreak agency / 2' },
+            { address: 't7', agent: 'python', where: 'Personal / 1' },
+          ],
+        });
+      if (args[0] === 'get') return JSON.stringify({ status: { state: 'running' }, labels: { role: 'qa' } });
+      reads.push(args.join(' '));
+      throw new Error('unexpected');
+    });
+    const snap = await herdr.snapshot();
+    expect(snap.agents.map((a) => [a.address, a.role])).toEqual([['t1q', 'Full-Stack Engineer']]);
+    expect(reads).toEqual([]);
+    expect('screen' in herdr).toBe(false);
+    const empty = new HerdrAdapter('', { roster: [], workspace: '' }, async () => '{}');
+    expect(empty.available).toBe(false);
+  });
+
+  it('never enables paid live submission until authoritative USD estimates exist', async () => {
+    const cfg = loadConfig({ HIGGSFIELD_MODE: 'live', HF_API_KEY_ID: 'id', HF_API_KEY_SECRET: 'secret' });
+    const p = selectProvider(cfg);
+    expect(p.mode).toBe('disabled');
+    expect(p.disabledReason).toMatch(/authoritative USD estimate/);
+    await expect(p.submit({ apiPath: 'higgsfield-ai/soul/standard', body: {}, idempotencyKey: 'k1' })).rejects.toThrow(/authoritative USD estimate/);
+  });
+
   it('rounds credit amounts up to the next hundredth', () => {
     expect(ceilCredits(0.0001)).toBe(0.01);
     expect(ceilCredits(10)).toBe(10);
     expect(ceilCredits(0.1 + 0.2)).toBe(0.3);
     expect(ceilCredits(1.234)).toBe(1.24);
+    // Any positive amount costs at least one hundredth, however small.
+    expect(ceilCredits(1e-12)).toBe(0.01);
+    expect(ceilCredits(Number.MIN_VALUE)).toBe(0.01);
+    expect(ceilCredits(0)).toBe(0);
+    expect(() => ceilCredits(-1)).toThrow();
   });
 
   it('scopes transaction nesting per database connection', () => {
@@ -219,14 +258,14 @@ describe('HTTP API security', () => {
     expect((await env.app.inject({ url: '/api/projects', headers: { cookie } })).statusCode).toBe(401);
   });
 
-  it('exposes Herdr agents read-only and refuses shell terminals and malformed addresses', async () => {
+  it('exposes only registered studio roles, read-only, with no terminal screens', async () => {
     env = await makeEnv();
     const cookie = await login(env);
     const agents = (await env.app.inject({ url: '/api/agents', headers: { cookie } })).json();
-    expect(agents.agents).toEqual([expect.objectContaining({ address: 't1q', app: 'claude-code', role: 'lead-engineer' })]);
-    expect((await env.app.inject({ url: '/api/agents/t1/screen', headers: { cookie } })).statusCode).toBe(400);
-    expect((await env.app.inject({ url: '/api/agents/t1q;rm/screen', headers: { cookie } })).statusCode).toBe(400);
-    expect((await env.app.inject({ url: '/api/agents/t1q/screen', headers: { cookie } })).json()).toEqual({ address: 't1q', text: 'screen text' });
+    // The role comes from the studio registry, never from a self-set terminal label.
+    expect(agents.agents).toEqual([expect.objectContaining({ address: 't1q', app: 'claude-code', role: 'Full-Stack Engineer' })]);
+    // Raw screens cannot reliably exclude credentials, so the website exposes none.
+    expect((await env.app.inject({ url: '/api/agents/t1q/screen', headers: { cookie } })).statusCode).toBe(404);
     // There is no route that sends input to a terminal.
     expect((await env.app.inject({ method: 'POST', url: '/api/agents/t1q/send', headers: { ...H, cookie }, payload: { text: 'ls' } })).statusCode).toBe(404);
   });

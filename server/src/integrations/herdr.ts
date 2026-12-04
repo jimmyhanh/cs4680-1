@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { badRequest } from '../lib/errors.js';
 
 /**
  * Read-only Herdr adapter (herdr-core `hc` 0.1.x, verified 2026-12-04 with `hc --help`, `hc ls --json`,
@@ -23,7 +22,7 @@ export interface AgentStatus {
   kind?: string;
   message?: string;
   title?: string;
-  role?: string;
+  role: string;
   where?: string;
   cwd?: string;
   turn?: number;
@@ -40,12 +39,40 @@ export interface HerdrSnapshot {
 
 type Runner = (args: string[]) => Promise<string>;
 
+/** Which terminals the studio may observe: the registered roster, optionally within one workspace. */
+export interface HerdrScope {
+  roster: { address: string; role: string }[];
+  /** Herdr workspace prefix (e.g. "Outbreak agency / 2"); empty = any workspace. */
+  workspace: string;
+}
+
+/** Reads the Executive Producer's registry (output/registry.json) into a roster. */
+export function rosterFromRegistry(registryPath: string): HerdrScope['roster'] {
+  try {
+    const reg = JSON.parse(fs.readFileSync(registryPath, 'utf8')) as { agents?: { role?: unknown; herdr_id?: unknown }[] };
+    return (reg.agents ?? [])
+      .filter((a) => typeof a.herdr_id === 'string' && ADDRESS.test(a.herdr_id) && typeof a.role === 'string')
+      .map((a) => ({ address: a.herdr_id as string, role: (a.role as string).slice(0, 80) }));
+  } catch {
+    return [];
+  }
+}
+
 export class HerdrAdapter {
   private readonly run: Runner | null;
   private readonly reason: string;
   private cache: { at: number; snapshot: HerdrSnapshot } | null = null;
 
-  constructor(hcPath: string, runner?: Runner) {
+  constructor(
+    hcPath: string,
+    private readonly scope: HerdrScope,
+    runner?: Runner,
+  ) {
+    if (!scope.roster.length) {
+      this.run = null;
+      this.reason = 'No studio roster: output/registry.json lists no Herdr agents';
+      return;
+    }
     if (runner) {
       this.run = runner;
       this.reason = '';
@@ -82,7 +109,16 @@ export class HerdrAdapter {
     try {
       const ls = JSON.parse(await this.run(['ls', '--json'])) as { terminals?: { address: string; agent?: string; cwd?: string; turn?: number; where?: string }[] };
       const terminals = ls.terminals ?? [];
-      const agentTerminals = terminals.filter((t) => ADDRESS.test(t.address) && t.agent && !SHELLS.has(t.agent.toLowerCase()));
+      // Only registered studio roles, in the studio workspace, running an agent program.
+      const roles = new Map(this.scope.roster.map((r) => [r.address, r.role]));
+      const agentTerminals = terminals.filter(
+        (t) =>
+          ADDRESS.test(t.address) &&
+          roles.has(t.address) &&
+          Boolean(t.agent) &&
+          !SHELLS.has(t.agent!.toLowerCase()) &&
+          (!this.scope.workspace || (t.where ?? '').startsWith(this.scope.workspace)),
+      );
       const agents = await Promise.all(
         agentTerminals.map(async (t): Promise<AgentStatus> => {
           try {
@@ -99,13 +135,13 @@ export class HerdrAdapter {
               ...(g.status?.kind ? { kind: g.status.kind } : {}),
               ...(g.status?.msg ? { message: g.status.msg.slice(0, 300) } : {}),
               ...(g.title ? { title: g.title.slice(0, 200) } : {}),
-              ...(g.labels?.['role'] ? { role: g.labels['role'] } : {}),
+              role: roles.get(t.address)!,
               ...(t.where ? { where: t.where } : {}),
               ...(t.turn !== undefined ? { turn: t.turn } : {}),
               ...(g.status_ms ? { statusAt: new Date(g.status_ms).toISOString() } : {}),
             };
           } catch (err) {
-            return { address: t.address, app: t.agent ?? 'unknown', state: 'unknown', message: err instanceof Error ? err.message : String(err) };
+            return { address: t.address, app: t.agent ?? 'unknown', state: 'unknown', role: roles.get(t.address)!, message: err instanceof Error ? err.message : String(err) };
           }
         }),
       );
@@ -115,16 +151,5 @@ export class HerdrAdapter {
     } catch (err) {
       return { available: false, reason: err instanceof Error ? err.message : String(err), agents: [], terminals: 0, at };
     }
-  }
-
-  /** Last screen of an agent terminal (read-only). Shell terminals are not readable through the website. */
-  async screen(address: string): Promise<{ address: string; text: string }> {
-    if (!ADDRESS.test(address)) throw badRequest('invalid_address', 'Invalid terminal address');
-    if (!this.run) throw badRequest('herdr_unavailable', this.reason);
-    const snap = await this.snapshot();
-    if (!snap.agents.some((a) => a.address === address)) throw badRequest('not_an_agent', 'Only agent terminals can be viewed');
-    const out = JSON.parse(await this.run(['read', address, '--json'])) as { text?: string };
-    const text = (out.text ?? '').split('\n').slice(-60).join('\n');
-    return { address, text: text.slice(-12000) };
   }
 }

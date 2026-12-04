@@ -27,17 +27,31 @@ function NextGate({ project: p, reload }: TabProps) {
   const [roles, setRoles] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const [att, setAtt] = useState({ mix: false, subtitles: false, titles: false, credits: false });
+  const [override, setOverride] = useState(false);
   const { busy, error, run } = useAction();
   const n = p.next;
   if (p.state === 'cancelled') return <div className="panel">This project was cancelled. Its records are kept read-only.</div>;
   if (p.state === 'on_hold') return null;
-  if (!n) return <div className="panel"><h3>Released</h3><p className="muted">The final movie has passed every gate.</p></div>;
+  if (!n)
+    return (
+      <div className="panel">
+        <h3>Released</h3>
+        {p.releaseBasis === 'owner_override' ? (
+          <div className="note warn">Released on the Owner's authority. No independent QA reviewer verified this film; the override and its reason are in the approval record.</div>
+        ) : (
+          <p className="muted">The final movie has passed every gate.</p>
+        )}
+      </div>
+    );
   const automatic = n.approvers === 'automatic';
   const approvers = automatic ? [] : (n.approvers as string[]);
   const needsAttest = n.state === 'final_qa';
+  // The single Owner login cannot stand in for independent QA; releasing anyway is an explicit override.
+  const noIndependentQa = n.gate === 'P15' && n.blockers.some((b) => b.startsWith('Independent QA is not verified'));
+  const otherBlockers = n.blockers.filter((b) => !b.startsWith('Independent QA is not verified'));
 
   const advance = async () => {
-    const ok = await run(() => api.post(`/api/projects/${p.id}/transition`, { to: n.state, roles, reason, ...(needsAttest ? { attestations: att } : {}) }));
+    const ok = await run(() => api.post(`/api/projects/${p.id}/transition`, { to: n.state, roles, reason, ...(needsAttest ? { attestations: att } : {}), ...(override ? { ownerOverride: true } : {}) }));
     if (ok) {
       setRoles([]);
       setReason('');
@@ -82,13 +96,19 @@ function NextGate({ project: p, reload }: TabProps) {
               </div>
             </fieldset>
           )}
+          {noIndependentQa && (
+            <label className="check" style={{ marginTop: 12 }}>
+              <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} disabled={otherBlockers.length > 0} />
+              Release on my authority as Owner, without independent QA. This is recorded as an override, not as a QA approval.
+            </label>
+          )}
           <label style={{ marginTop: 12 }}>
-            Note for the record (optional)
+            {override ? 'Reason for the override (required)' : 'Note for the record (optional)'}
             <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
           </label>
           <ErrorNote error={error} />
           <div style={{ marginTop: 12 }}>
-            <button className="primary" disabled={busy || n.blockers.length > 0 || !approvers.every((r) => roles.includes(r))} onClick={() => void advance()}>
+            <button className="primary" disabled={busy || (override ? otherBlockers.length > 0 || !reason.trim() : n.blockers.length > 0) || !approvers.every((r) => roles.includes(r))} onClick={() => void advance()}>
               Approve {n.gate} and move to {stateLabel(n.state)}
             </button>
           </div>

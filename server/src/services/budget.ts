@@ -12,14 +12,21 @@ import { badRequest, notFound } from '../lib/errors.js';
  * stays committed. Only attempts that certainly never reached the provider release credits.
  */
 export const RESERVED_STATUSES = ['pending', 'submitting'] as const;
-export const COMMITTED_STATUSES = ['queued', 'in_progress', 'downloading', 'needs_reconciliation', 'completed', 'failed', 'canceled', 'nsfw', 'abandoned'] as const;
+export const COMMITTED_STATUSES = ['queued', 'in_progress', 'downloading', 'needs_reconciliation', 'completed', 'verification_failed', 'failed', 'canceled', 'nsfw', 'abandoned'] as const;
 /** Never accepted by the provider: safe failures after bounded retries, local cancellation, or a 4xx refusal at submission. */
 export const RELEASED_STATUSES = ['not_submitted', 'rejected'] as const;
 
 export const toCenti = (credits: number): number => Math.round(credits * 100);
 export const fromCenti = (centi: number): number => centi / 100;
-/** Round a credit amount up to the next hundredth. */
-export const ceilCredits = (credits: number): number => fromCenti(Math.ceil(credits * 100 - 1e-9));
+/**
+ * Round a credit amount up to the next hundredth. Any positive amount costs at least 0.01, so a
+ * tiny rate can never be treated as free; the epsilon only absorbs float noise above whole centi.
+ */
+export const ceilCredits = (credits: number): number => {
+  if (!Number.isFinite(credits) || credits < 0) throw new RangeError(`invalid credit amount ${credits}`);
+  if (credits === 0) return 0;
+  return fromCenti(Math.max(1, Math.ceil(credits * 100 - 1e-9)));
+};
 
 export interface BudgetSummary {
   projectId: string;

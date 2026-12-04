@@ -77,6 +77,8 @@ export interface ProjectSummary {
   createdAt: string;
   updatedAt: string;
   counts: { scenes: number; shots: number; approvedShots: number; characters: number };
+  /** How the release was authorised; 'owner_override' means no independent QA. */
+  releaseBasis: 'owner_override' | null;
 }
 
 export interface ProjectView extends ProjectSummary {
@@ -116,7 +118,16 @@ export interface TransitionInput {
   roles?: Role[];
   reason?: string;
   attestations?: { mix?: boolean; subtitles?: boolean; titles?: boolean; credits?: boolean };
+  /** P15 only: the Owner releases without an independent QA identity. Recorded as an override. */
+  ownerOverride?: boolean;
 }
+
+/**
+ * The studio has one login (the Owner). A review in the 'qa' role from that session is the Owner's
+ * judgement, not independent QA, so release needs an explicit, recorded Owner override.
+ */
+export const NO_INDEPENDENT_QA =
+  'Independent QA is not verified: the only login is the Owner, so a qa-role review is not independent. Release requires an explicit Owner override, which is recorded as such';
 
 /** Hooks into the operational side (budget, provider, media, renders) used by gate guards. */
 export interface GateContext {
@@ -203,6 +214,7 @@ export class CreativeService {
       title: r['title'],
       state: r['state'],
       heldFrom: r['held_from'] ?? null,
+      releaseBasis: r['release_basis'] ?? null,
       illustrative: r['illustrative'] === 1,
       rev: r['rev'],
       screenplayRev: r['screenplay_rev'],
@@ -529,6 +541,11 @@ export class CreativeService {
         if (v === null && !['owner_character', 'match_from', 'start_frame', 'end_frame', 'preferred_model', 'provider_voice_ref'].includes(k)) delete entity[k];
         else entity[k] = v;
       }
+      if (collection === 'shots' && this.latestPrompt(bundle, id)) {
+        // The prompt package (and every take made from it) no longer depicts this shot (§3.4).
+        entity['continuity_stale'] = true;
+        entity['stale_causes'] = [...((entity['stale_causes'] ?? []) as Any[]).filter((c) => c['entity_id'] !== id), { entity_id: id, rev: entity.rev }];
+      }
       if (collection === 'shots' && entity['state'] === 'approved') this.moveShot(projectId, bundle, entity, 'creative_review', 'edited after approval');
       if (collection !== 'shots') this.invalidate(projectId, bundle, collection, entity);
       this.save(projectId, bundle, `${summary} ${id}`);
@@ -638,10 +655,13 @@ export class CreativeService {
       const body = requestBodyFor(model, bundle, shot, assembled);
 
       const priorRevs = bundle.prompts.filter((p) => p['shot_id'] === shotId).map((p) => p['prompt_rev'] as number);
+      const promptRev = priorRevs.length ? Math.max(...priorRevs) + 1 : 1;
+      // Bump first so the package records the shot rev it was built from, not the one before.
+      this.bump(projectId, shot, `prompt package rev ${promptRev} built (${model.id})`);
       const inputs = this.promptInputs(bundle, shot);
       pkg = {
         shot_id: shotId,
-        prompt_rev: priorRevs.length ? Math.max(...priorRevs) + 1 : 1,
+        prompt_rev: promptRev,
         generation_kind: shot['generation_kind'],
         inputs,
         sections: assembled.sections,
@@ -664,7 +684,6 @@ export class CreativeService {
       const errors = defSchemaErrors('promptPackage', pkg, '/prompts');
       if (errors.length) throw new AppError(422, 'schema_invalid', 'Prompt package does not satisfy the contract', errors);
       bundle.prompts.push(pkg);
-      this.bump(projectId, shot, `prompt package rev ${String(pkg['prompt_rev'])} built (${model.id})`);
       shot['continuity_stale'] = false;
       shot['stale_causes'] = [];
       this.moveShot(projectId, bundle, shot, 'prompt_ready', `prompt rev ${String(pkg['prompt_rev'])}`, false);
@@ -705,7 +724,12 @@ export class CreativeService {
     const stored = pkg['model'] as { model_id: string; params: Record<string, unknown> } | null;
     if (!stored) throw conflict('no_model', `${shotId} prompt package has no validated model`);
     const model = getModel(stored.model_id);
-    void shot;
+    // Shot state moves bump the shot rev, so the contract's latest-package check can see a package as
+    // stale. Every content edit marks the shot continuity_stale, so a non-stale shot's package must
+    // still be its deterministic assembly: never send a package that is not.
+    if (shot['continuity_stale']) throw conflict('stale', `${shotId} is continuity-stale; rebuild its prompt package`);
+    const fresh = assemblePrompt(bundle, shot);
+    if (pkg['prompt'] !== fresh.prompt) throw conflict('prompt_integrity', `${shotId} prompt rev ${String(pkg['prompt_rev'])} is not the deterministic assembly (§7); rebuild it`);
     // The exact body validated at build time, re-checked against the current verified schema.
     const body = buildRequestBody(model, { prompt: pkg['prompt'], ...stored.params });
     return { model, body, promptRev: pkg['prompt_rev'] as number };
@@ -762,9 +786,11 @@ export class CreativeService {
         if (blocking.length) throw conflict('blocking_findings', 'Approval is blocked by critical or major findings');
         if (rubricFails.some(([k]) => ['identity', 'artifacts', 'technical'].includes(k))) throw conflict('blocking_findings', `Rubric failures block approval: ${rubricFails.map(([k]) => k).join(', ')}`);
         const attempt = this.db
-          .prepare(`SELECT 1 FROM generation_jobs j JOIN assets a ON a.attempt_id = j.attempt_id AND a.project_id = j.project_id WHERE j.project_id=? AND j.attempt_id=? AND j.shot_id=? AND a.verified=1`)
-          .get(projectId, input.attemptId, shotId);
+          .prepare(`SELECT j.prompt_rev FROM generation_jobs j JOIN assets a ON a.attempt_id = j.attempt_id AND a.project_id = j.project_id WHERE j.project_id=? AND j.attempt_id=? AND j.shot_id=? AND a.verified=1`)
+          .get(projectId, input.attemptId, shotId) as { prompt_rev: number } | undefined;
         if (!attempt) throw conflict('unverified', `${input.attemptId} has no verified media for ${shotId}`);
+        const current = this.latestPrompt(bundle, shotId)?.['prompt_rev'];
+        if (attempt.prompt_rev !== current) throw conflict('outdated_take', `${input.attemptId} was generated from prompt rev ${attempt.prompt_rev}, but ${shotId} is now at prompt rev ${String(current)}; approve a take of the current prompt`);
       }
       if (input.decision === 'revision_requested') {
         if (!findings.length) throw badRequest('finding_required', 'A revision request needs at least one finding');
@@ -882,7 +908,8 @@ export class CreativeService {
         for (const sh of shots) {
           const board = bundle.storyboard.written_boards.some((b) => b['shot_id'] === sh.id) || (bundle.storyboard.frames as Any[]).some((f) => f['shot_id'] === sh.id && f['source'] !== 'none');
           add(board, `${sh.id}: needs a written board or storyboard frame (§8)`);
-          add(sh['state'] === 'prompt_ready' && this.latestPrompt(bundle, sh.id), `${sh.id}: needs a prompt package at prompt_ready (now ${String(sh['state'])})`);
+          // Approved shots keep their approval through a reopen, as long as nothing made them stale.
+          add(['prompt_ready', 'approved'].includes(String(sh['state'])) && this.latestPrompt(bundle, sh.id), `${sh.id}: needs a prompt package at prompt_ready (now ${String(sh['state'])})`);
           add(!sh['continuity_stale'], `${sh.id}: continuity stale; rebuild its prompt package`);
         }
         break;
@@ -925,7 +952,9 @@ export class CreativeService {
       case 'P15': {
         const fin = this.ctx.render(projectId, 'final');
         const reviews = (bundle.reviews as Any[]).filter((rv) => rv['kind'] === 'final_qa' && fin && rv['target_id'] === fin.id);
-        add(reviews.some((rv) => rv['decision'] === 'approved' && rv['role'] === 'qa'), 'Independent QA must approve the exact final export (§11.4)');
+        add(reviews.some((rv) => rv['decision'] === 'approved' && rv['role'] === 'qa'), 'QA must approve the exact final export (§11.4)');
+        // Every review here comes from the single Owner login (reviewer 'owner').
+        if (!reviews.some((rv) => rv['decision'] === 'approved' && rv['role'] === 'qa' && rv['reviewer'] !== ACTOR)) blockers.push(NO_INDEPENDENT_QA);
         const open = reviews.flatMap((rv) => rv['findings'] as Any[]).filter((f) => ['critical', 'major'].includes(f['severity']) && !f['resolved']);
         add(!open.length, `${open.length} open critical/major QA findings`);
         break;
@@ -967,6 +996,7 @@ export class CreativeService {
         throw conflict('invalid_transition', `From ${current} the next state is ${String(next)}; backward moves use reopen`, { next });
       }
       const gate = gateFor(next);
+      if (input.ownerOverride && gate !== 'P15') throw badRequest('override_scope', 'An Owner override only applies to the release gate P15');
       const approvers = GATE_APPROVERS[gate];
       if (approvers === 'automatic') throw conflict('automatic_gate', `${gate} happens automatically when the first shot is media_verified`);
       const roles = new Set(input.roles ?? []);
@@ -977,7 +1007,9 @@ export class CreativeService {
         const lacking = (['mix', 'subtitles', 'titles', 'credits'] as const).filter((k) => !a[k]);
         if (lacking.length) throw conflict('attestation_required', `P14 requires the executive producer to confirm final ${lacking.join(', ')} are rendered and verified`);
       }
-      const blockers = this.gateBlockers(projectId, next);
+      const override = gate === 'P15' && input.ownerOverride === true;
+      if (override && !reason) throw badRequest('reason_required', 'An Owner release override needs a reason');
+      const blockers = this.gateBlockers(projectId, next).filter((b) => !(override && b === NO_INDEPENDENT_QA));
       if (blockers.length) throw new AppError(409, 'gate_blocked', `${gate} (${current} -> ${next}) is blocked`, blockers);
 
       for (const role of approvers ?? []) {
@@ -992,8 +1024,12 @@ export class CreativeService {
           at: nowIso(),
           decision: 'approved',
           findings: [],
-          notes: reason,
+          notes: override ? `OWNER OVERRIDE, not independent QA: ${reason}` : reason,
         });
+      }
+      if (override) {
+        this.db.prepare("UPDATE projects SET release_basis='owner_override' WHERE id=?").run(projectId);
+        audit(this.db, 'release.owner_override', projectId, reason);
       }
       for (const group of GATE_LOCKS[gate] ?? []) this.lockGroup(bundle, group, gate);
       if (gate === 'P8' || gate === 'P9') void 0;
@@ -1017,6 +1053,8 @@ export class CreativeService {
         }
       };
       for (const col of ['characters', 'costumes', 'voices', 'props', 'environments', 'scenes', 'shots'] as EntityCollection[]) this.list(bundle, col).forEach(unlock);
+      // Every render and render review made before this reopen stops counting for gates P12-P15.
+      this.db.prepare('UPDATE projects SET reopen_epoch = reopen_epoch + 1 WHERE id=?').run(projectId);
       if (PROJECT_STATES.indexOf(to) < PROJECT_STATES.indexOf('budget_approved')) {
         this.db.prepare('UPDATE projects SET estimate=NULL WHERE id=?').run(projectId);
       }
@@ -1090,6 +1128,10 @@ export class CreativeService {
     this.db.prepare('UPDATE projects SET estimate=?, updated_at=? WHERE id=?').run(JSON.stringify(estimate), nowIso(), projectId);
     audit(this.db, 'estimate.compute', projectId, { total_expected: estimate.total_expected, incomplete: estimate.incomplete });
     return estimate;
+  }
+
+  getProjectState(projectId: string): ProjectState {
+    return this.row(projectId)['state'] as ProjectState;
   }
 
   isGenerationState(projectId: string): boolean {

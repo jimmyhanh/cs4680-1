@@ -183,10 +183,85 @@ describe('generation: submission, retries and reconciliation', () => {
     const job = env.services.generation.requestAttempt(projectId, shotId);
     env.provider.statusQueue.push(async () => ({ status: 'completed', outputUrls: ['https://cdn.example/v.mp4'] }));
     await drain(env);
-    expect(env.services.generation.get(job.id).status).toBe('completed');
+    const j = env.services.generation.get(job.id);
+    expect(j.status).toBe('verification_failed');
+    expect(j.lastError).toContain('duration 2s, expected 5s');
     expect(env.services.creative.shotState(projectId, shotId).state).toBe('provider_failed');
     const asset = env.services.db.prepare('SELECT verified FROM assets WHERE attempt_id=?').get(job.attemptId) as { verified: number };
     expect(asset.verified).toBe(0);
+    // Delivered output was charged: it stays committed.
+    expect(env.services.budget.summary(projectId)).toMatchObject({ reservedCredits: 0, committedCredits: 10 });
+  });
+
+  it('re-checks approval at dispatch: withdrawn approval or a lowered cap sends nothing and releases', async () => {
+    env = await makeEnv();
+    const { projectId, shotId } = readyForGeneration(env);
+    const a = env.services.generation.requestAttempt(projectId, shotId);
+    env.services.budget.setBudget(projectId, { capCredits: 100, generationEnabled: false, pilot: true, approvedNote: 'withdrawn' });
+    await drain(env);
+    expect(env.provider.submits).toHaveLength(0);
+    expect(env.services.generation.get(a.id)).toMatchObject({ status: 'not_submitted' });
+    expect(env.services.generation.get(a.id).lastError).toContain('withdrew generation approval');
+    expect(env.services.creative.shotState(projectId, shotId).state).toBe('prompt_ready');
+    expect(env.services.budget.summary(projectId).reservedCredits).toBe(0);
+
+    env.services.budget.setBudget(projectId, { capCredits: 100, generationEnabled: true, pilot: true, approvedNote: 'again' });
+    const b = env.services.generation.requestAttempt(projectId, shotId);
+    // setBudget refuses a cap below current usage; lower it underneath to prove dispatch re-checks anyway.
+    expect(() => env.services.budget.setBudget(projectId, { capCredits: 5, generationEnabled: true, pilot: true, approvedNote: 'cap lowered' })).toThrow(/already reserved/);
+    env.services.db.prepare('UPDATE budgets SET cap_credits=5 WHERE project_id=?').run(projectId);
+    await drain(env);
+    expect(env.provider.submits).toHaveLength(0);
+    expect(env.services.generation.get(b.id).status).toBe('not_submitted');
+  });
+
+  it('re-checks approval before every safe retry', async () => {
+    env = await makeEnv();
+    const { projectId, shotId } = readyForGeneration(env);
+    const job = env.services.generation.requestAttempt(projectId, shotId);
+    env.provider.submitQueue.push(safeFail());
+    await env.services.generation.tick();
+    expect(env.provider.submits).toHaveLength(1);
+    expect(env.services.generation.get(job.id).status).toBe('pending');
+    env.services.budget.setBudget(projectId, { capCredits: 100, generationEnabled: false, pilot: true, approvedNote: 'withdrawn' });
+    await drain(env);
+    expect(env.provider.submits).toHaveLength(1);
+    expect(env.services.generation.get(job.id).status).toBe('not_submitted');
+  });
+
+  it('holds dispatch while the project is on hold and resumes afterwards', async () => {
+    env = await makeEnv();
+    const { projectId, shotId } = readyForGeneration(env);
+    const job = env.services.generation.requestAttempt(projectId, shotId);
+    env.services.creative.transition(projectId, { to: 'on_hold', reason: 'owner pause' });
+    await drain(env);
+    expect(env.provider.submits).toHaveLength(0);
+    expect(env.services.generation.get(job.id).status).toBe('pending');
+    expect(env.services.budget.summary(projectId).reservedCredits).toBe(10);
+    env.services.creative.transition(projectId, { to: 'in_generation', reason: 'resume' });
+    await drain(env, 1);
+    expect(env.provider.submits).toHaveLength(1);
+  });
+
+  it('never releases credits for an attempt that was ambiguous, even if the resend is blocked or refused', async () => {
+    env = await makeEnv();
+    const { projectId, shotId } = readyForGeneration(env);
+    const job = env.services.generation.requestAttempt(projectId, shotId);
+    env.provider.submitQueue.push(ambiguousFail());
+    await drain(env);
+    env.services.generation.reconcile(job.id, 'resubmit', 'nothing visible in dashboard');
+    env.services.budget.setBudget(projectId, { capCredits: 100, generationEnabled: false, pilot: true, approvedNote: 'withdrawn' });
+    await drain(env);
+    expect(env.provider.submits).toHaveLength(1);
+    expect(env.services.generation.get(job.id).status).toBe('needs_reconciliation');
+    expect(env.services.budget.summary(projectId).committedCredits).toBe(10);
+
+    env.services.budget.setBudget(projectId, { capCredits: 100, generationEnabled: true, pilot: true, approvedNote: 'again' });
+    env.services.generation.reconcile(job.id, 'resubmit', 'retry');
+    env.provider.submitQueue.push(safeFail());
+    await drain(env);
+    expect(env.services.generation.get(job.id).status).toBe('needs_reconciliation');
+    expect(env.services.budget.summary(projectId).committedCredits).toBe(10);
   });
 
   it('cancels a pending attempt locally and releases its reservation', async () => {

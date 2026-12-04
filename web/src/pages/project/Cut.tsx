@@ -20,7 +20,7 @@ export default function Cut({ project: p, reload }: TabProps) {
     if (await run(() => api.post(`/api/projects/${p.id}/renders`, { kind }))) await renders.reload();
   };
   const total = (timeline.data?.shots ?? []).reduce((n, s) => n + s.durationS, 0);
-  const latest = (kind: string) => (renders.data ?? []).find((r) => r.kind === kind && r.status === 'completed' && r.asset?.verified);
+  const latest = (kind: string) => (renders.data ?? []).find((r) => r.kind === kind && r.status === 'completed' && r.asset?.verified && r.current);
   const rough = latest('rough_cut');
   const final = latest('final');
   const reviewsFor = (id: string) => p.bundle.reviews.filter((r) => r['target_id'] === id);
@@ -103,7 +103,10 @@ export default function Cut({ project: p, reload }: TabProps) {
                   <td>
                     <StateBadge state={r.status} />
                   </td>
-                  <td className="muted">{r.error ?? `${r.shotIds.length} shots`}</td>
+                  <td className="muted">
+                    {r.error ?? `${r.shotIds.length} shots`}
+                    {r.status === 'completed' && !r.current && <div className="faint">Out of date: approved takes changed or the project was reopened since this render</div>}
+                  </td>
                   <td>{when(r.createdAt)}</td>
                   <td>{r.asset && <a href={`/api/assets/${r.asset.id}/file?download=1`}>Download</a>}</td>
                 </tr>

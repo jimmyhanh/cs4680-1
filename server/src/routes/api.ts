@@ -120,6 +120,7 @@ export async function registerRoutes(app: FastifyInstance, s: Services): Promise
         roles: z.array(Role).max(4).default([]),
         reason: Reason.default(''),
         attestations: z.object({ mix: z.boolean(), subtitles: z.boolean(), titles: z.boolean(), credits: z.boolean() }).partial().optional(),
+        ownerOverride: z.boolean().optional(),
       })
       .parse(req.body);
     return creative.transition(id, body as Parameters<typeof creative.transition>[1]);
@@ -297,11 +298,6 @@ export async function registerRoutes(app: FastifyInstance, s: Services): Promise
 
   // ------------------------------------------------------------------ agents & GitHub
   app.get('/api/agents', async () => s.herdr.snapshot());
-
-  app.get('/api/agents/:address/screen', async (req) => {
-    const { address } = z.object({ address: z.string().regex(/^t[0-9a-z]{1,8}$/) }).parse(req.params);
-    return s.herdr.screen(address);
-  });
 
   app.get('/api/github', async () => s.github.activity());
 

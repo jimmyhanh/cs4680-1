@@ -177,13 +177,48 @@ export function referenceErrors(bundle: Bundle): string[] {
     if ((bundle.prompts ?? []).length) errs.push('prompt packages not checked until reference errors are fixed');
     return errs;
   }
+  errs.push(...promptErrors(bundle, shots));
+  return errs;
+}
+
+/** Current rev of every versioned entity, by ID. */
+function currentRevs(bundle: Bundle): Map<string, number> {
+  const revs = new Map<string, number>();
+  for (const coll of ['characters', 'voices', 'props', 'environments', 'scenes', 'shots'] as const) {
+    for (const e of ((bundle as Any)[coll] ?? []) as Any[]) revs.set(e['id'], e['rev']);
+  }
+  for (const c of costumesOf(bundle)) revs.set(c['id'], c['rev']);
+  return revs;
+}
+
+/**
+ * §7 prompt integrity (t1k PR #7 plus its review follow-up).
+ * Every package's recorded inputs must name existing entities at revs that have existed (never a
+ * future rev); this runs BEFORE any skip, so a dangling or forged input cannot hide a tampered prompt.
+ * Then only the LATEST package per shot is compared with a fresh assembly, and only while all its
+ * inputs are current: older prompt_revs are history, and a stale latest package (inputs moved on) is
+ * resolved by a rebuild, which this check must never block.
+ */
+function promptErrors(bundle: Bundle, shots: Map<string, Any>): string[] {
+  if (!bundle.project) return [];
+  const errs: string[] = [];
+  const revs = currentRevs(bundle);
+  const latest = new Map<string, Any>();
   for (const pk of (bundle.prompts ?? []) as Any[]) {
-    const shot = shots.get(pk['shot_id']);
-    if (shot && bundle.project) {
-      const expected = assemblePrompt(bundle, shot);
-      if (!sameSections(pk['sections'], expected.sections) || pk['prompt'] !== expected.prompt) {
-        errs.push(`prompt for ${pk['shot_id']} rev ${pk['prompt_rev']} is not the deterministic assembly (§7)`);
-      }
+    const where = `prompt for ${pk['shot_id']} rev ${pk['prompt_rev']}`;
+    for (const i of (pk['inputs'] ?? []) as Any[]) {
+      const cur = revs.get(i['entity_id']);
+      if (cur === undefined) errs.push(`${where} records unknown input ${i['entity_id']} (§7)`);
+      else if (!(Number.isInteger(i['rev']) && i['rev'] >= 1 && i['rev'] <= cur)) errs.push(`${where} records ${i['entity_id']} rev ${i['rev']}, which does not exist (current rev ${cur}) (§7)`);
+    }
+    if (shots.has(pk['shot_id']) && pk['prompt_rev'] >= (latest.get(pk['shot_id'])?.['prompt_rev'] ?? 0)) latest.set(pk['shot_id'], pk);
+  }
+  if (errs.length) return errs;
+  for (const [shotId, pk] of [...latest.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (((pk['inputs'] ?? []) as Any[]).some((i) => revs.get(i['entity_id']) !== i['rev'])) continue;
+    const expected = assemblePrompt(bundle, shots.get(shotId) as Json);
+    if (!sameSections(pk['sections'], expected.sections) || pk['prompt'] !== expected.prompt) {
+      errs.push(`prompt for ${shotId} rev ${pk['prompt_rev']} is not the deterministic assembly (§7)`);
     }
   }
   return errs;

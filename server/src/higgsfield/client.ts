@@ -41,6 +41,8 @@ export class ProviderError extends Error {
 
 export interface GenerationProvider {
   readonly mode: 'live' | 'mock' | 'disabled';
+  /** Why generation is unavailable (disabled providers only). */
+  readonly disabledReason?: string;
   submit(input: { apiPath: string; body: Record<string, unknown>; idempotencyKey: string }): Promise<SubmitResult>;
   status(requestId: string): Promise<StatusResult>;
   cancel(requestId: string): Promise<boolean>;
@@ -54,12 +56,12 @@ const NOT_CONNECTED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', '
 
 export class DisabledProvider implements GenerationProvider {
   readonly mode = 'disabled' as const;
-  constructor(private readonly reason: string) {}
+  constructor(readonly disabledReason: string) {}
   async submit(): Promise<SubmitResult> {
-    throw new ProviderError('safe', this.reason);
+    throw new ProviderError('safe', this.disabledReason);
   }
   async status(): Promise<StatusResult> {
-    throw new ProviderError('safe', this.reason);
+    throw new ProviderError('safe', this.disabledReason);
   }
   async cancel(): Promise<boolean> {
     return false;

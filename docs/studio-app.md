@@ -27,11 +27,13 @@ The database and downloaded media live in `STUDIO_DATA_DIR` (default `./data`). 
 | Projects, brief, screenplay, continuity bible, scenes, shots, written storyboards, reviews, gates P1–P15 | Working and persistent. Bundles are validated with the Creative Director's JSON Schema. |
 | Prompt packages | Assembled deterministically from the bible. The fixture prompt is reproduced byte for byte. |
 | Text generation (screenplay or bible "AI") | **Not connected.** No provider is approved. People write everything, and the UI says so. |
-| Higgsfield generation | `HIGGSFIELD_MODE=disabled` by default. `live` needs server-side keys, a cost entered for the model, an Owner-approved budget and the media pipeline. It has never run against the live API, because no budget is approved. |
+| Higgsfield generation | `HIGGSFIELD_MODE=disabled` by default. **Paid live submission is blocked in code**: Higgsfield's billing docs make the authenticated `POST /estimate/<model path>` USD estimate authoritative, and Owner-entered credit rates cannot enforce a real cost cap. Until reservations use that estimate in integer USD cents, `live` selects a disabled provider with that reason. Nothing has ever been sent to the live API. |
 | Image-to-video | **Blocked**: it needs a hosted start-frame upload, which is not yet verified. Use text-to-video or text-to-image. |
 | Development mock (`HIGGSFIELD_MODE=mock`) | Produces SVG cards labelled DEVELOPMENT MOCK. Mock takes can never reach a cut. Refused in production. |
-| Media verification, rough cut, final movie | Use the Production Engineer's `server/src/media` module, plus `FFMPEG_PATH` and `FFPROBE_PATH`. Until both exist, the UI shows the blocker and generation is refused. |
-| Herdr agent status | Read-only via `HERDR_HC_PATH` (`hc ls/get/read`, fixed arguments, no shell, agent terminals only). The website cannot send input. |
+| Media download, verification, rough cut, final movie | The Production Engineer's `server/src/media` library (integrated in this tree), bound by a typed adapter (`integrations/media-adapter.ts`) to server-only settings: `FFMPEG_PATH`, `FFPROBE_PATH` and the `MEDIA_DOWNLOAD_HOSTS` allowlist. Missing tools or an empty allowlist leave media unavailable, with that reason shown, and generation refused. The Higgsfield output CDN host is **not yet verified**, so no default host is trusted. Downloads are capped at the library's 2,000,000,000 bytes. |
+| Herdr agent status | Read-only via `HERDR_HC_PATH` (`hc ls/get`, fixed arguments, no shell). Only the roles in `output/registry.json` (optionally within `HERDR_WORKSPACE`) are listed, and the role name comes from the registry. **Terminal screens are not exposed**: they can contain credentials. The website cannot send input. |
+| Herdr task dispatch (submitting a movie idea to an agent) | **Not implemented (scoped out).** Status monitoring only. A future dispatch must map fixed roles to registry entries, check live agent metadata, send only with `hc send --if idle`, persist task IDs and receipts, never force delivery into a blocked or approval state, and never retry automatically when a receipt is unknown. |
+| Independent QA | **Not available.** There is one login, the Owner. A `qa`-role review from it is the Owner's judgement, and P15 says so. Release then needs an explicit Owner override with a reason. It is stored as `releaseBasis: owner_override`, and the gate records say "OWNER OVERRIDE, not independent QA". |
 | GitHub activity | Read-only for `jimmyhanh/cs4680-1` only. |
 
 ## Spending safeguards
@@ -49,7 +51,16 @@ The database and downloaded media live in `STUDIO_DATA_DIR` (default `./data`). 
   - Failures that certainly never reached Higgsfield are retried a bounded number of times: at most 3 submissions.
   - Timeouts and 5xx responses become `needs_reconciliation`. They are **never resent automatically**. The Owner checks, then chooses to look up, resend with the same key, or abandon.
   - Credits for failed or abandoned takes stay counted.
-- **Completion.** A take is complete only after download and media verification. A movie is complete only after a verified render and the QA review gate (P15).
+- **Dispatch re-check.** Approval is checked again at dispatch, in the transaction that marks an attempt `submitting`, and again before every safe retry. The check covers project hold or cancel, the generation stage, the budget switch, and the cap.
+  - **On hold:** dispatch pauses.
+  - **Approval withdrawn:** an attempt that never reached Higgsfield is released. One with an ambiguous history goes to reconciliation and is never released.
+- **Estimate versus actual.** Reserved and committed amounts are estimates. A charge or refund is never inferred: liability stays at the conservative estimate until it is confirmed.
+- **Completion.**
+  - A take is complete only after download and media verification.
+  - A take whose media fails verification ends in `verification_failed`. Its credits stay committed and the reason is kept.
+  - Downloads register each output idempotently. An output already registered, or a file saved before a crash, is reused instead of being downloaded again.
+  - A take can be approved only if it was made from the shot's current prompt rev. Editing a shot makes it continuity-stale.
+  - A movie is complete only after a verified render that is still **current** and the P15 gate. A current render was made from exactly the takes approved now, and not before the latest reopen.
 
 ## API surface (all under `/api`, Owner session required except health and auth)
 
@@ -73,6 +84,6 @@ The database and downloaded media live in `STUDIO_DATA_DIR` (default `./data`). 
   - `GET /projects/:id/assets`
   - `GET /assets/:assetId/file`: Range support, `?download=1`, confined to the media directory, symlinks included
   - `GET /projects/:id/timeline`, `GET|POST /projects/:id/renders`
-- **Studio:** `GET /status`, `GET /agents`, `GET /agents/:address/screen`, `GET /github`, `GET /audit`, `GET /events` (SSE)
+- **Studio:** `GET /status`, `GET /agents` (registered roles, status only), `GET /github`, `GET /audit`, `GET /events` (SSE)
 
 State-changing requests must send the header `x-studio-request: 1`. The session cookie is HttpOnly and SameSite=Strict, and is marked Secure in production.
