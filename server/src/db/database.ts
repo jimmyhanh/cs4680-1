@@ -143,6 +143,18 @@ const MIGRATIONS: string[] = [
     detail TEXT NOT NULL DEFAULT ''
   );
   `,
+  // 2: one asset per attempt output, so retries after a crash reuse rather than duplicate.
+  `
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_assets_attempt_output ON assets (project_id, attempt_id, label) WHERE attempt_id IS NOT NULL;
+  `,
+  // 3: renders record the exact cut (shot -> approved take) and reopen epoch they were made from;
+  // projects record how a release was authorised. Older renders (empty cut_key) are never current.
+  `
+  ALTER TABLE renders ADD COLUMN cut_key TEXT NOT NULL DEFAULT '';
+  ALTER TABLE renders ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE projects ADD COLUMN reopen_epoch INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE projects ADD COLUMN release_basis TEXT;
+  `,
 ];
 
 export function openDatabase(dbPath: string): Db {

@@ -13,6 +13,10 @@ coverage/
 # runtime data and generated media stay out of Git
 data/
 media/
+# Exception: the media-handling SOURCE module (code only, no media files).
+!server/src/media/
+server/src/media/*
+!server/src/media/*.ts
 exports/
 *.sqlite
 *.sqlite-*

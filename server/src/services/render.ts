@@ -19,6 +19,8 @@ export interface Render {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  /** False once the approved takes changed or the project was reopened after this render. */
+  current: boolean;
   asset?: { id: string; bytes: number; sha256: string; verified: boolean; verification: unknown } | null;
 }
 
@@ -41,7 +43,8 @@ export class RenderService {
   ) {}
 
   list(projectId: string): Render[] {
-    return (this.db.prepare('SELECT * FROM renders WHERE project_id=? ORDER BY created_at DESC').all(projectId) as Row[]).map((r) => this.map(r));
+    const now = { cutKey: this.cutKey(projectId), epoch: this.epoch(projectId) };
+    return (this.db.prepare('SELECT * FROM renders WHERE project_id=? ORDER BY created_at DESC').all(projectId) as Row[]).map((r) => this.map(r, now));
   }
 
   get(projectId: string, id: string): Render {
@@ -50,11 +53,27 @@ export class RenderService {
     return this.map(r);
   }
 
-  /** Latest completed, verified render of a kind (used by gates P12-P15). */
+  /** The cut a render made now would contain: each active shot with its approved take, in order. */
+  cutKey(projectId: string): string {
+    return JSON.stringify(this.timeline(projectId).shots.map((s) => [s.shotId, s.attemptId]));
+  }
+
+  private epoch(projectId: string): number {
+    return ((this.db.prepare('SELECT reopen_epoch FROM projects WHERE id=?').get(projectId) as Row | undefined)?.['reopen_epoch'] as number | undefined) ?? 0;
+  }
+
+  /**
+   * Latest completed, verified render of a kind that is still CURRENT (used by gates P12-P15):
+   * made from exactly the takes approved now, and not before the latest reopen.
+   */
   latestVerified(projectId: string, kind: RenderKind): { id: string; assetId: string; sha256: string } | null {
     const r = this.db
-      .prepare(`SELECT r.id, r.asset_id, a.sha256 FROM renders r JOIN assets a ON a.id=r.asset_id WHERE r.project_id=? AND r.kind=? AND r.status='completed' AND a.verified=1 AND a.is_mock=0 ORDER BY r.created_at DESC LIMIT 1`)
-      .get(projectId, kind) as Row | undefined;
+      .prepare(
+        `SELECT r.id, r.asset_id, a.sha256 FROM renders r JOIN assets a ON a.id=r.asset_id
+         WHERE r.project_id=? AND r.kind=? AND r.status='completed' AND a.verified=1 AND a.is_mock=0 AND r.cut_key=? AND r.epoch=?
+         ORDER BY r.created_at DESC LIMIT 1`,
+      )
+      .get(projectId, kind, this.cutKey(projectId), this.epoch(projectId)) as Row | undefined;
     return r ? { id: r['id'] as string, assetId: r['asset_id'] as string, sha256: r['sha256'] as string } : null;
   }
 
@@ -105,7 +124,10 @@ export class RenderService {
     const [w, h] = String(style?.resolution ?? '1920x1080').split('x').map(Number);
     const id = newId('rnd');
     const now = nowIso();
-    this.db.prepare('INSERT INTO renders (id, project_id, kind, status, shot_ids, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run(id, projectId, kind, 'running', JSON.stringify(shots.map((s) => s.shotId)), now, now);
+    const cutKey = JSON.stringify(shots.map((s) => [s.shotId, s.attemptId]));
+    this.db
+      .prepare('INSERT INTO renders (id, project_id, kind, status, shot_ids, cut_key, epoch, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(id, projectId, kind, 'running', JSON.stringify(shots.map((s) => s.shotId)), cutKey, this.epoch(projectId), now, now);
     audit(this.db, 'render.start', projectId, { id, kind });
     this.running.add(projectId);
     this.bus.emit({ type: 'render', projectId, renderId: id, status: 'running' });
@@ -136,7 +158,8 @@ export class RenderService {
     }
   }
 
-  private map(r: Row): Render {
+  private map(r: Row, current?: { cutKey: string; epoch: number }): Render {
+    const now = current ?? { cutKey: this.cutKey(r['project_id'] as string), epoch: this.epoch(r['project_id'] as string) };
     const assetId = (r['asset_id'] as string | null) ?? null;
     const a = assetId ? (this.db.prepare('SELECT id, bytes, sha256, verified, verification FROM assets WHERE id=?').get(assetId) as Row | undefined) : undefined;
     return {
@@ -149,6 +172,7 @@ export class RenderService {
       error: (r['error'] as string | null) ?? null,
       createdAt: r['created_at'] as string,
       updatedAt: r['updated_at'] as string,
+      current: r['cut_key'] === now.cutKey && r['epoch'] === now.epoch,
       asset: a ? { id: a['id'] as string, bytes: a['bytes'] as number, sha256: a['sha256'] as string, verified: a['verified'] === 1, verification: JSON.parse(a['verification'] as string) } : null,
     };
   }

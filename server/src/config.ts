@@ -17,11 +17,22 @@ const EnvSchema = z.object({
   HF_API_KEY_ID: z.string().default(''),
   HF_API_KEY_SECRET: z.string().default(''),
   HERDR_HC_PATH: z.string().default(''),
+  // Herdr workspace the studio agents run in (prefix of `where`, e.g. "Outbreak agency / 2"); empty = any.
+  HERDR_WORKSPACE: z.string().max(200).default(''),
   // Exclusive-repository policy (AGENTS.md): only the authorized repository may be used.
   GITHUB_REPOSITORY: z.literal(AUTHORIZED_REPOSITORY).default(AUTHORIZED_REPOSITORY),
   GITHUB_TOKEN: z.string().default(''),
   FFMPEG_PATH: z.string().default(''),
   FFPROBE_PATH: z.string().default(''),
+  // Server-owned allowlist of HTTPS hostnames that generated media may be downloaded from
+  // (comma separated, exact hostnames). Empty = downloads refused (fail closed).
+  MEDIA_DOWNLOAD_HOSTS: z
+    .string()
+    .default('')
+    .transform((v) => v.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean))
+    .refine((hosts) => hosts.every((h) => /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(h)), {
+      message: 'MEDIA_DOWNLOAD_HOSTS must be exact hostnames (no scheme, port, path or wildcard)',
+    }),
 });
 
 export interface StudioConfig {
@@ -40,9 +51,11 @@ export interface StudioConfig {
     keySecret: string;
   };
   herdrPath: string;
+  herdrWorkspace: string;
   github: { repository: string; token: string };
   ffmpegPath: string;
   ffprobePath: string;
+  mediaDownloadHosts: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): StudioConfig {
@@ -72,8 +85,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): StudioConfig {
       keySecret: parsed.HF_API_KEY_SECRET,
     },
     herdrPath: parsed.HERDR_HC_PATH,
+    herdrWorkspace: parsed.HERDR_WORKSPACE,
     github: { repository: parsed.GITHUB_REPOSITORY, token: parsed.GITHUB_TOKEN },
     ffmpegPath: parsed.FFMPEG_PATH,
     ffprobePath: parsed.FFPROBE_PATH,
+    mediaDownloadHosts: parsed.MEDIA_DOWNLOAD_HOSTS,
   };
 }

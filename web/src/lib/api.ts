@@ -70,6 +70,8 @@ export interface ProjectSummary {
   screenplayRev: number;
   updatedAt: string;
   counts: { scenes: number; shots: number; approvedShots: number; characters: number };
+  /** 'owner_override' when the Owner released without independent QA. */
+  releaseBasis: 'owner_override' | null;
 }
 
 export interface Budget {
@@ -149,6 +151,8 @@ export interface Render {
   error: string | null;
   createdAt: string;
   shotIds: string[];
+  /** False once the approved takes changed or the project was reopened after this render. */
+  current: boolean;
   asset: { id: string; bytes: number; sha256: string; verified: boolean } | null;
 }
 

@@ -10,7 +10,8 @@ import { CreativeService } from './creative/service.js';
 import type { Db } from './db/database.js';
 import type { GenerationProvider } from './higgsfield/client.js';
 import { GithubAdapter } from './integrations/github.js';
-import { HerdrAdapter } from './integrations/herdr.js';
+import { HerdrAdapter, rosterFromRegistry } from './integrations/herdr.js';
+import { SCHEMA_PATH } from './creative/schema.js';
 import type { MediaPort } from './integrations/media-port.js';
 import { GenerationService } from './jobs/generation.js';
 import { SessionStore, verifyPassword } from './lib/auth.js';
@@ -67,12 +68,15 @@ export function createServices(deps: AppDeps): Services {
     budget,
     generation,
     renders,
-    herdr: deps.herdr ?? new HerdrAdapter(deps.config.herdrPath),
+    herdr: deps.herdr ?? new HerdrAdapter(deps.config.herdrPath, { roster: rosterFromRegistry(REGISTRY_PATH), workspace: deps.config.herdrWorkspace }),
     github: deps.github ?? new GithubAdapter(deps.config.github.repository, deps.config.github.token),
     media: deps.media,
     sessions: new SessionStore(deps.db),
   };
 }
+
+/** The Executive Producer's studio registry, at the repository root next to templates/. */
+const REGISTRY_PATH = path.join(path.dirname(SCHEMA_PATH), '..', '..', 'output', 'registry.json');
 
 export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; services: Services }> {
   const services = createServices(deps);

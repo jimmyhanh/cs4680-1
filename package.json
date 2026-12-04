@@ -17,7 +17,7 @@
     "start": "node --env-file-if-exists=.env dist/server/main.js",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run && npm run test:media",
+    "test": "vitest run --exclude server/test/media-smoke.test.ts && npm run test:media",
     "audit": "npm audit --omit=dev --audit-level=high",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "test:media": "node server/scripts/run-media-tests.mjs",

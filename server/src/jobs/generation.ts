@@ -11,7 +11,8 @@ import { audit } from '../lib/audit.js';
 import { AppError, conflict, notFound } from '../lib/errors.js';
 import type { EventBus } from '../lib/events.js';
 import { newId } from '../lib/ids.js';
-import type { BudgetService } from '../services/budget.js';
+import { toCenti, type BudgetService } from '../services/budget.js';
+import { MAX_DOWNLOAD_BYTES } from '../integrations/media-adapter.js';
 
 /**
  * The single path to paid generation (AGENTS.md). Every attempt:
@@ -32,12 +33,21 @@ export type JobStatus =
   | 'downloading'
   | 'needs_reconciliation'
   | 'completed'
+  | 'verification_failed'
   | 'failed'
   | 'canceled'
   | 'nsfw'
   | 'abandoned'
   | 'not_submitted'
   | 'rejected';
+
+/**
+ * Higgsfield documents an authoritative, account-specific USD estimate (POST /estimate/<model path>,
+ * docs/concepts/billing-and-retention). Owner-entered credit rates cannot enforce a real cost cap,
+ * so live paid submission is refused until that estimate drives reservations in integer USD cents.
+ */
+export const LIVE_SPEND_BLOCKED =
+  "Paid live generation is blocked: budgets do not yet use Higgsfield's authoritative USD estimate (POST /estimate/<model path>). Planning, mock runs and review still work.";
 
 export const OPEN_STATUSES: JobStatus[] = ['pending', 'submitting', 'queued', 'in_progress', 'downloading', 'needs_reconciliation'];
 /** Attempts that count toward a shot's max_attempts (everything that may have reached the provider). */
@@ -126,7 +136,7 @@ export class GenerationService {
     private readonly bus: EventBus,
     private readonly opts: GenerationOptions,
   ) {
-    this.maxDownloadBytes = opts.maxDownloadBytes ?? 2 * 1024 * 1024 * 1024;
+    this.maxDownloadBytes = Math.min(opts.maxDownloadBytes ?? MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_BYTES);
     this.maxPollFailures = opts.maxPollFailures ?? 30;
     this.maxPollAgeMs = opts.maxPollAgeMs ?? 3 * 60 * 60 * 1000;
     this.now = opts.now ?? Date.now;
@@ -137,7 +147,7 @@ export class GenerationService {
   /** Concrete blockers for paid generation, shown in Settings and enforced at P10 and per attempt. */
   readiness(): { ok: boolean; problems: string[]; mode: string } {
     const problems: string[] = [];
-    if (this.provider.mode === 'disabled') problems.push('Higgsfield integration is disabled (HIGGSFIELD_MODE=disabled); no credentials or approved budget are configured');
+    if (this.provider.mode === 'disabled') problems.push(this.provider.disabledReason ?? 'Higgsfield integration is disabled');
     if (this.provider.mode === 'mock') problems.push('Higgsfield is in DEVELOPMENT MOCK mode: attempts produce labelled placeholder cards, never real media');
     if (this.provider.mode !== 'mock' && !this.media.available) problems.push(`Media verification unavailable: ${this.media.reason}`);
     return { ok: this.provider.mode === 'live' && this.media.available, problems, mode: this.provider.mode };
@@ -188,7 +198,7 @@ export class GenerationService {
       if (used >= maxAttempts) throw conflict('attempts_exhausted', `${shotId} has used ${used}/${maxAttempts} attempts; only the Owner can raise max_attempts`);
 
       const isMock = this.provider.mode === 'mock';
-      if (this.provider.mode === 'disabled') throw new AppError(423, 'provider_disabled', 'Higgsfield integration is disabled: no credentials or approved budget are configured');
+      if (this.provider.mode === 'disabled') throw new AppError(423, 'provider_disabled', this.provider.disabledReason ?? 'Higgsfield integration is disabled');
       if (!isMock && !this.media.available) {
         throw new AppError(423, 'media_unavailable', `Refusing to spend credits on output that cannot be verified: ${this.media.reason}`);
       }
@@ -327,10 +337,51 @@ export class GenerationService {
     }
   }
 
+  /** True when an earlier submission of this attempt may have reached the provider. */
+  private mayHaveReachedProvider(job: Job): boolean {
+    return Boolean(job.providerRequestId) || Boolean(this.db.prepare("SELECT 1 FROM job_events WHERE job_id=? AND status='needs_reconciliation' LIMIT 1").get(job.id));
+  }
+
+  /**
+   * Re-checks, at the moment of dispatch, that spending is still authorized: project in a
+   * generation stage (not on hold or cancelled), budget still enabled and the cap still covering
+   * what is reserved and committed. Returns the blocker, or null to go ahead.
+   */
+  private dispatchBlocker(job: Job): { reason: string; hold: boolean } | null {
+    const state = this.creative.getProjectState(job.projectId);
+    if (state === 'on_hold') return { reason: 'project is on hold', hold: true };
+    if (!this.creative.isGenerationState(job.projectId)) return { reason: `project is ${state}, not in generation`, hold: false };
+    const b = this.budget.summary(job.projectId);
+    if (!b.generationEnabled) return { reason: 'the Owner withdrew generation approval', hold: false };
+    if (toCenti(b.reservedCredits) + toCenti(b.committedCredits) > toCenti(b.capCredits)) return { reason: `the cap (${b.capCredits} credits) no longer covers this attempt`, hold: false };
+    return null;
+  }
+
   private async submit(job: Job): Promise<void> {
-    // Persist the attempt counter BEFORE the network call (crash => needs_reconciliation).
-    this.update(job.id, { status: 'submitting', submit_attempts: job.submitAttempts + 1 });
-    this.event(job.id, 'submitting', `submission ${job.submitAttempts + 1}/${job.maxSubmitAttempts} with Idempotency-Key ${job.idempotencyKey}`);
+    // Atomically re-check authorization and persist the attempt counter BEFORE the network call
+    // (crash => needs_reconciliation). Nothing is sent if approval was withdrawn meanwhile.
+    const blocked = transaction(this.db, () => {
+      const current = this.get(job.id);
+      if (current.status !== 'pending') return { reason: `attempt is ${current.status}`, hold: true };
+      const blocker = this.dispatchBlocker(current);
+      if (blocker) return blocker;
+      this.update(job.id, { status: 'submitting', submit_attempts: job.submitAttempts + 1 });
+      this.event(job.id, 'submitting', `submission ${job.submitAttempts + 1}/${job.maxSubmitAttempts} with Idempotency-Key ${job.idempotencyKey}`);
+      return null;
+    });
+    if (blocked) {
+      if (blocked.hold) {
+        if (this.get(job.id).status === 'pending') {
+          this.update(job.id, { last_error: `dispatch paused: ${blocked.reason}`, next_attempt_at: this.later(30_000) });
+          this.event(job.id, 'pending', `dispatch paused: ${blocked.reason}`);
+        }
+      } else if (this.mayHaveReachedProvider(job)) {
+        this.toReconciliation(job, `not resent: ${blocked.reason} (an earlier submission may have been accepted)`);
+      } else {
+        this.finish(job, 'not_submitted', `not sent: ${blocked.reason}; reservation released`, 'prompt_ready');
+      }
+      return;
+    }
     try {
       const res = await this.provider.submit({ apiPath: job.modelPath, body: job.requestBody, idempotencyKey: job.idempotencyKey });
       transaction(this.db, () => {
@@ -346,17 +397,25 @@ export class GenerationService {
           const delay = 5000 * 2 ** job.submitAttempts;
           this.update(job.id, { status: 'pending', last_error: e.message, next_attempt_at: this.later(delay) });
           this.event(job.id, 'pending', `not accepted (${e.message}); retry in ${Math.round(delay / 1000)}s`);
+        } else if (this.mayHaveReachedProvider(job)) {
+          this.toReconciliation(job, `resubmission not accepted (${e.message}); an earlier submission may have been accepted`);
         } else {
           this.finish(job, 'not_submitted', `not accepted after ${job.submitAttempts + 1} tries: ${e.message}; reservation released`, 'prompt_ready');
         }
       } else if (e.failure === 'permanent') {
         this.finish(job, 'rejected', `provider refused the request: ${e.message}`, 'provider_failed');
       } else {
-        this.update(job.id, { status: 'needs_reconciliation', last_error: e.message });
-        this.event(job.id, 'needs_reconciliation', `ambiguous submission (${e.message}); not resubmitted automatically`);
-        this.creative.pipelineShotState(job.projectId, job.shotId, 'needs_reconciliation', `${job.attemptId}: ${e.message}`);
+        this.toReconciliation(job, `ambiguous submission (${e.message}); not resubmitted automatically`);
       }
     }
+  }
+
+  private toReconciliation(job: Job, message: string): void {
+    transaction(this.db, () => {
+      this.update(job.id, { status: 'needs_reconciliation', last_error: message, next_attempt_at: null });
+      this.event(job.id, 'needs_reconciliation', message);
+      if (this.creative.shotState(job.projectId, job.shotId).state !== 'needs_reconciliation') this.creative.pipelineShotState(job.projectId, job.shotId, 'needs_reconciliation', `${job.attemptId}: ${message}`);
+    });
   }
 
   private async poll(job: Job): Promise<void> {
@@ -411,41 +470,58 @@ export class GenerationService {
   private async download(job: Job): Promise<void> {
     const kind: MediaKind = job.kind === 'image' ? 'image' : 'video';
     const relDir = path.posix.join(job.projectId, 'attempts');
-    const assets: string[] = [];
     let verified = 0;
     const problems: string[] = [];
     for (const [i, url] of job.outputUrls.entries()) {
       const baseName = job.outputUrls.length > 1 ? `${job.attemptId}-${i + 1}` : job.attemptId;
+      // Idempotent registration: an output registered before a crash or a failed sibling is reused.
+      const label = url.startsWith('mock://') ? `${baseName} (DEVELOPMENT MOCK)` : baseName;
+      const known = this.db.prepare('SELECT verified, verification FROM assets WHERE project_id=? AND attempt_id=? AND label=?').get(job.projectId, job.attemptId, label) as Row | undefined;
+      if (known) {
+        if (known['verified'] === 1) verified += 1;
+        else problems.push(...((JSON.parse(String(known['verification'])) as { errors?: string[] }).errors ?? []));
+        continue;
+      }
       if (url.startsWith('mock://')) {
         if (!job.isMock) throw new Error('mock output on a live attempt');
-        assets.push(this.writeMockAsset(job, relDir, baseName));
+        this.writeMockAsset(job, relDir, baseName);
         verified += 1;
         continue;
       }
-      let dl;
-      try {
-        dl = await this.media.downloadMedia({ url, relDir, baseName, expectedKind: kind, maxBytes: this.maxDownloadBytes });
-      } catch (err) {
-        const tries = (this.db.prepare("SELECT COUNT(*) n FROM job_events WHERE job_id=? AND message LIKE 'download failed%'").get(job.id) as { n: number }).n + 1;
-        this.event(job.id, 'downloading', `download failed (${tries}/5): ${errorText(err)}`);
-        if (tries >= 5) {
-          this.update(job.id, { status: 'needs_reconciliation', last_error: `download failed: ${errorText(err)}` });
+      let dl: { filePath: string; bytes: number; sha256: string; mime: string };
+      const orphan = await this.orphanedOutput(relDir, baseName, kind);
+      if (orphan) {
+        // Downloaded before a crash but never registered: adopt it instead of colliding.
+        dl = orphan;
+        this.event(job.id, 'downloading', `reusing ${path.basename(orphan.filePath)} saved before an interruption`);
+      } else {
+        try {
+          dl = await this.media.downloadMedia({ url, relDir, baseName, expectedKind: kind, maxBytes: this.maxDownloadBytes });
+        } catch (err) {
+          const tries = (this.db.prepare("SELECT COUNT(*) n FROM job_events WHERE job_id=? AND message LIKE 'download failed%'").get(job.id) as { n: number }).n + 1;
+          this.event(job.id, 'downloading', `download failed (${tries}/5): ${errorText(err)}`);
+          if (tries >= 5) {
+            this.toReconciliation(job, `download failed: ${errorText(err)}`);
+            return;
+          }
+          this.update(job.id, { last_error: errorText(err), next_attempt_at: this.later(60_000 * tries) });
           return;
         }
-        this.update(job.id, { last_error: errorText(err), next_attempt_at: this.later(60_000 * tries) });
-        return;
       }
       const shotSpec = this.creative.providerRequest(job.projectId, job.shotId);
       const expect = kind === 'video' && typeof shotSpec.body['duration'] === 'number' ? { durationS: shotSpec.body['duration'] as number } : {};
-      const inspection = await this.media.inspectMedia({ filePath: dl.filePath, expectedKind: kind, expect });
-      const id = newId('ast');
+      let inspection: { ok: boolean; errors: string[] };
+      try {
+        inspection = await this.media.inspectMedia({ filePath: dl.filePath, expectedKind: kind, expect });
+      } catch (err) {
+        inspection = { ok: false, errors: [`inspection failed: ${errorText(err)}`] };
+      }
       this.db
         .prepare(
           `INSERT INTO assets (id, project_id, shot_id, attempt_id, kind, label, file_name, mime, bytes, sha256, source, source_url, verified, verification, is_mock, created_at)
            VALUES (?,?,?,?,?,?,?,?,?,?, 'generated', ?, ?, ?, 0, ?)`,
         )
-        .run(id, job.projectId, job.shotId, job.attemptId, kind, baseName, path.relative(this.opts.mediaDir, dl.filePath), dl.mime, dl.bytes, dl.sha256, url, inspection.ok ? 1 : 0, JSON.stringify(inspection), nowIso());
-      assets.push(id);
+        .run(newId('ast'), job.projectId, job.shotId, job.attemptId, kind, baseName, path.relative(this.opts.mediaDir, dl.filePath), dl.mime, dl.bytes, dl.sha256, url, inspection.ok ? 1 : 0, JSON.stringify(inspection), nowIso());
       if (inspection.ok) verified += 1;
       else problems.push(...inspection.errors);
     }
@@ -453,9 +529,34 @@ export class GenerationService {
       if (verified > 0) {
         this.finish(job, 'completed', `${verified}/${job.outputUrls.length} output(s) downloaded and verified`, 'media_verified');
       } else {
-        this.finish(job, 'completed', `output failed verification: ${problems.join('; ') || 'unknown'}`, 'provider_failed');
+        // Delivered (and charged) but unusable: never 'completed'. Credits stay committed.
+        this.finish(job, 'verification_failed', `output failed media verification: ${problems.join('; ') || 'unknown'}`, 'provider_failed');
       }
     });
+  }
+
+  /** A file the media library already saved for this output (it never overwrites), if any. */
+  private async orphanedOutput(relDir: string, baseName: string, kind: MediaKind): Promise<{ filePath: string; bytes: number; sha256: string; mime: string } | null> {
+    const MIME: Record<string, string> = kind === 'image' ? { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } : { mp4: 'video/mp4', webm: 'video/webm' };
+    const dir = path.join(this.opts.mediaDir, relDir);
+    for (const [ext, mime] of Object.entries(MIME)) {
+      const filePath = path.join(dir, `${baseName}.${ext}`);
+      let st: fs.Stats;
+      try {
+        st = fs.lstatSync(filePath);
+      } catch {
+        continue;
+      }
+      if (!st.isFile()) continue;
+      const hash = crypto.createHash('sha256');
+      let bytes = 0;
+      for await (const chunk of fs.createReadStream(filePath)) {
+        bytes += (chunk as Buffer).length;
+        hash.update(chunk as Buffer);
+      }
+      return { filePath, bytes, sha256: hash.digest('hex'), mime };
+    }
+    return null;
   }
 
   private writeMockAsset(job: Job, relDir: string, baseName: string): string {
