@@ -1,33 +1,28 @@
-# Quality status — 2026-12-04
+﻿# Quality status — 2026-12-04
 
-Status: initial controls prepared; project acceptance BLOCKED.
+Status: baseline independently accepted by Executive Producer t1j; application CI prepared; app and movie acceptance pending.
 
-## Completed work
-- Verified origin fetch/push URL matches the sole authorized repository.
-- GitHub connector authenticated as jimmyhanh; repository metadata reports admin/push access, size 0, default branch main, and auto-merge disabled.
-- Added `.github/workflows/repository-quality.yml`, `scripts/check_repository.py`, `tests/test_repository_quality.py`, `.gitignore`, `.github/pull_request_template.md`, and `docs/quality-and-release.md`.
-- Documented independent review, security gates, movie acceptance, deployment, and rollback procedures.
+## Deliverables
+- Bootstrap 7a8c2d6: repository checks, PR template, docs/quality-and-release.md. t1j independently reviewed and reported five tests passing; baseline approval only.
+- quality/application-ci isolated worktree: .github/workflows/application-quality.yml, .github/dependabot.yml, database hygiene regression, docs/quality.md acceptance matrix. Nested worktree locally excluded from root Git staging.
+- Stack agreed with t1q: Node22 >=22.13, TypeScript, Fastify, React/Vite, SQLite, Vitest, ESLint. QA owns CI/Python checks; engineer owns app/manifests.
+- CI runs npm ci, lint, typecheck, tests, build, and full high/critical dependency audit. Missing application scripts/manifests fail rather than skip. Integrate with app before merge. No provider secrets supplied.
 
-## Findings and blockers
-- Critical release blocker: no website source, lockfile, runtime, or application commands exist. Application tests, lint, build, startup, dependency audit, and security review cannot run. Full-Stack Engineer must supply the application and commands.
-- Major coordination blocker: `tasks/quality.md` is absent; `herdr --help` reports command not found. Pane registration and Executive Producer notification could not be performed. Owner must provide Herdr and the task sheet.
-- Major Git transport blocker: `gh auth status` reports an invalid token; `git ls-remote origin` fails TLS verification both inside and outside the sandbox. Do not disable TLS verification. Owner/environment administrator must repair CLI authentication and certificate trust.
-- Major review blocker: this implementation has not received independent review. Shared GitHub identity is jimmyhanh; require an authorized reviewer or documented independent gate, while respecting branch protection.
-- GitHub protection and required checks have not been configured or verified. No PR is approved or eligible for merge on available evidence.
-- Baseline path/size checks are not comprehensive secret detection. Embedded credentials, application vulnerabilities, and spending controls remain unassessed.
+## Actual results and review
+- python -m unittest discover -s tests -v: six tests PASS.
+- python -m compileall -q scripts tests: PASS.
+- git diff --check: PASS.
+- Python YAML parsing could not run: PyYAML missing. Manual workflow review only; GitHub execution pending.
+- Preliminary major finding server/src/config.ts: arbitrary GITHUB_REPOSITORY accepted despite sole-repository policy. Requested literal restriction from t1q.
+- Preliminary major finding server/src/db/database.ts: module-global transaction depth can skip BEGIN for nested calls using a second connection. Requested connection-local tracking from t1q.
+- Findings concern evolving engineer code; confirm and retest at final SHA. App is not yet review-ready. No app security, runtime or browser acceptance claimed.
 
-## Test results
-- `python -m unittest discover -s tests -v`: PASS, 5 tests.
-- `python -m compileall -q scripts tests`: PASS.
-- `python scripts/check_repository.py`: PASS against staged files.
-- `git diff --cached --check`: PASS.
-- GitHub Actions execution, application lint/tests/build/startup, and comprehensive security scanning: NOT RUN; blocked as described above.
+## GitHub and coordination
+- Verified origin: https://github.com/jimmyhanh/cs4680-1.git only.
+- Connector authenticated jimmyhanh with admin/push access. Elevated gh auth status and git -c http.sslBackend=schannel ls-remote origin independently PASS. Earlier sandbox auth/TLS failures superseded; TLS verification never disabled.
+- Herdr protocol read; t1r registered qa-devops. Ownership and findings delivered to t1q. Bootstrap recommendation delivered to t1j. Later send rejected while t1j had a permission prompt; no force used; alternate existing-thread message delivered.
+- Recommended independently reviewed 7a8c2d6 as initial main with documented empty-repo exception, followed by feature PRs. Executive Producer owns bootstrap; QA leaves root branch unchanged.
+- QA changes require t1j review. Shared GitHub identity requires documented independent review at exact SHA; no required GitHub approval may be bypassed. No app merge or external deployment performed.
 
-## GitHub and commit status
-No PR, merge, deployment, or GitHub settings mutation performed. No base commit is available remotely on available evidence. Local branch creation initially failed due to `.git/HEAD.lock` permissions, then succeeded with escalation: `quality/initial-controls`. Validated controls are prepared for a local commit named `chore: establish initial repository quality controls`; retrieve its SHA using `git log -1` after commit. Push is blocked by the observed TLS transport failure. A normal PR requires an agreed base branch to exist first; do not initialize main by bypassing review.
-
-## Movie quality
-NOT REVIEWED: no storyboard, assets, playable export, asset manifest, or approved export specifications supplied. No visual/audio inspection or media approval claimed. No generation credits consumed.
-
-## Executive Producer notification
-Not delivered: Herdr is unavailable. This report is ready for the Executive Producer once communication is restored. Stand by for task sheet and deliverables after local validation.
+## Remaining work and movie status
+Need review-ready app SHA, executed CI, auth/persistence/budget/attempt/idempotency/SSRF/traversal/provider-failure/review-gate regressions, and real startup/browser verification. No generated media or playable final export supplied: movie NOT REVIEWED, no visual/audio inspection claimed. Zero paid credits consumed. This report is interim until application and movie evidence arrive.
