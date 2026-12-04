@@ -1,0 +1,59 @@
+{
+  "$comment": "Owned by Production Engineer t1m after the initial seed. Only models whose API path and request fields were read from official documentation belong here. The server rejects any model or field not listed. Prices are not stored here: the Owner enters per-model costs in the app, citing the official Higgsfield pricing page; Production verifies cost units. 2026-12-04 independent check by Production: all three paths confirmed via official catalog links.",
+  "source": "https://docs.higgsfield.ai/docs/models.md",
+  "verifiedAt": "2026-12-04",
+  "models": [
+    {
+      "id": "soul-standard",
+      "name": "Higgsfield Soul (standard)",
+      "kind": "image",
+      "apiPath": "higgsfield-ai/soul/standard",
+      "sourceUrl": "https://docs.higgsfield.ai/docs/models/soul-standard/generate.md",
+      "verifiedAt": "2026-12-04",
+      "costUnit": "per_generation",
+      "fields": {
+        "prompt": { "type": "string", "required": true, "maxLength": 4000 },
+        "aspect_ratio": { "type": "string", "enum": ["9:16", "16:9", "4:3", "3:4", "1:1", "2:3", "3:2"], "default": "4:3" },
+        "enhance_prompt": { "type": "boolean", "default": false },
+        "resolution": { "type": "string", "enum": ["720p", "1080p"], "default": "720p" },
+        "seed": { "type": "integer", "min": 1, "max": 1000000 },
+        "batch_size": { "type": "integer", "enum": [1, 4], "default": 1 }
+      }
+    },
+    {
+      "id": "kling-3-pro-t2v",
+      "name": "Kling 3.0 Pro (text-to-video)",
+      "kind": "video",
+      "apiPath": "kling-video/v3.0/pro/text-to-video",
+      "sourceUrl": "https://docs.higgsfield.ai/docs/models/kling-3/pro-text-to-video.md",
+      "verifiedAt": "2026-12-04",
+      "costUnit": "per_second",
+      "durationField": "duration",
+      "fields": {
+        "prompt": { "type": "string", "required": true, "maxLength": 2500 },
+        "duration": { "type": "integer", "min": 3, "max": 15, "default": 5 },
+        "aspect_ratio": { "type": "string", "enum": ["16:9", "9:16", "1:1"], "default": "16:9" },
+        "sound": { "type": "string", "enum": ["on", "off"], "default": "on" },
+        "cfg_scale": { "type": "number", "min": 0, "max": 1, "default": 0.5 }
+      }
+    },
+    {
+      "id": "wan-2-6-i2v",
+      "name": "Wan 2.6 (image-to-video)",
+      "kind": "video",
+      "apiPath": "wan/v2.6/image-to-video",
+      "sourceUrl": "https://docs.higgsfield.ai/docs/models/wan-2-6/image-to-video.md",
+      "verifiedAt": "2026-12-04",
+      "costUnit": "per_second",
+      "durationField": "duration",
+      "fields": {
+        "prompt": { "type": "string", "required": true, "maxLength": 4000 },
+        "image_url": { "type": "string", "required": true, "format": "https-url" },
+        "duration": { "type": "integer", "enum": [5, 10, 15], "default": 5 },
+        "resolution": { "type": "string", "enum": ["480p", "720p", "1080p"], "default": "720p" },
+        "negative_prompt": { "type": "string", "maxLength": 2000, "default": "" },
+        "seed": { "type": "integer", "min": -1, "max": 10000000 }
+      }
+    }
+  ]
+}
