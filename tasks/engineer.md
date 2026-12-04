@@ -1,0 +1,8 @@
+# Full-Stack Engineer — website and backend
+Objective: deliver the actual local-first AI Cinema Studio application, not a mockup.
+Dependencies: coordinate API/module contract with Production Engineer t1m; creative workflow t1k; independent QA t1r. Report chosen stack and ownership boundaries to all three and t1j promptly.
+Deliverables: professional responsive web UI and persistent backend for project ideas, editable screenplay, character/costume/voice/environment continuity, storyboard/shot planning, production jobs and budgets, real agent status, reviews, final playable movie downloads. Settings must truthfully show unavailable integrations. No fake generated samples. Use secure owner authentication, input validation, server-side secrets, safe media paths. Provide local startup and health checks.
+Acceptance: working project lifecycle persists after restart; every displayed action works or explains a concrete blocker; paid requests cannot bypass budget or centralized service; attempts/idempotency survive restart; output only complete after media verification and review. Automated tests, lint, type check and build pass. QA independently reviews.
+Budget: $0 initialization; NO paid generation or external hosting.
+Output: application source in authorized repository; tasks/engineer.done.md with files, commands/results, commit and limitations.
+Git: feature branch; coordinate bootstrap commit with t1j, then isolated worktree for overlapping concurrent engineering. Do not change remote/TLS verification or commit others' work. Push validated changes and open PR if authenticated transport allows; otherwise report blocker and keep local commits.
