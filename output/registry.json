@@ -1,0 +1,17 @@
+{
+  "studio": "AI Cinema Studio",
+  "repository": "https://github.com/jimmyhanh/cs4680-1.git",
+  "phase": "initialization",
+  "approved_generation_budget": 0,
+  "external_deployment_authorized": false,
+  "agents": [
+    {"role":"Executive Producer","pane":1,"herdr_id":"t1j","status":"coordinating"},
+    {"role":"Full-Stack Engineer","pane":2,"herdr_id":"t1q","task":"tasks/engineer.md","status":"assigned"},
+    {"role":"Creative Director","pane":3,"herdr_id":"t1k","task":"tasks/creative.md","status":"assigned"},
+    {"role":"Production Engineer","pane":4,"herdr_id":"t1m","task":"tasks/production.md","status":"assigned"},
+    {"role":"QA and DevOps Engineer","pane":5,"herdr_id":"t1r","task":"tasks/quality.md","status":"assigned"}
+  ],
+  "projects": [],
+  "blockers": ["Git TLS certificate verification fails", "GitHub CLI authentication invalid in sandbox; connector permissions under review", "FFmpeg/ffprobe not on PATH", "Higgsfield credentials and budget not configured"],
+  "notes": ["Herdr hc 0.1.23 found at installed absolute path; commands require sandbox access.", "No paid generations submitted and no movies claimed complete."]
+}
