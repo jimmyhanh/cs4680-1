@@ -155,6 +155,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE projects ADD COLUMN reopen_epoch INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE projects ADD COLUMN release_basis TEXT;
   `,
+  // 4: authoritative USD ledger (integer cents). The Owner approves a USD cap; each live dispatch
+  // records Higgsfield's estimate for the exact request before anything is sent.
+  `
+  ALTER TABLE budgets ADD COLUMN cap_usd_cents INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE generation_jobs ADD COLUMN estimate_usd TEXT;
+  ALTER TABLE generation_jobs ADD COLUMN estimate_usd_cents INTEGER;
+  `,
 ];
 
 export function openDatabase(dbPath: string): Db {

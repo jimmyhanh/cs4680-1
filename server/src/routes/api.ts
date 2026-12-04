@@ -227,7 +227,13 @@ export async function registerRoutes(app: FastifyInstance, s: Services): Promise
     const { id } = ProjectIdParam.parse(req.params);
     creative.getProject(id);
     const body = z
-      .object({ capCredits: z.number().min(0).max(1_000_000), generationEnabled: z.boolean(), pilot: z.boolean().default(false), approvedNote: z.string().max(500).default('') })
+      .object({
+        capCredits: z.number().min(0).max(1_000_000),
+        capUsdCents: z.number().int().min(0).max(10_000_000).optional(),
+        generationEnabled: z.boolean(),
+        pilot: z.boolean().default(false),
+        approvedNote: z.string().max(500).default(''),
+      })
       .parse(req.body);
     return budget.setBudget(id, body);
   });

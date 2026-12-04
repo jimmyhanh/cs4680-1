@@ -27,6 +27,15 @@ export class FakeProvider implements GenerationProvider {
   submitQueue: SubmitBehaviour[] = [];
   statusQueue: (() => Promise<StatusResult>)[] = [];
   cancelResult = true;
+  estimates: { apiPath: string; body: Record<string, unknown> }[] = [];
+  /** Default fake estimate ($0.094, as in the official docs example); queue overrides it. */
+  estimateQueue: (() => Promise<{ usd: string }>)[] = [];
+
+  async estimate(input: { apiPath: string; body: Record<string, unknown> }): Promise<{ usd: string }> {
+    this.estimates.push(input);
+    const next = this.estimateQueue.shift();
+    return next ? next() : { usd: '0.094' };
+  }
 
   async submit(input: { apiPath: string; body: Record<string, unknown>; idempotencyKey: string }): Promise<SubmitResult> {
     this.submits.push(input);
@@ -139,7 +148,7 @@ export function fixtureBundle(id = 'PRJ-LAMPLIGHT'): Bundle {
  * text-to-video (Kling 3.0 Pro), builds its prompt package, records a cost and an approved budget,
  * then sets the project state directly. Gate logic itself is covered by creative.test.ts.
  */
-export function readyForGeneration(env: TestEnv, opts: { cap?: number; cost?: number; enabled?: boolean; allShots?: boolean } = {}): { projectId: string; shotId: string; shotIds: string[] } {
+export function readyForGeneration(env: TestEnv, opts: { cap?: number; cost?: number; enabled?: boolean; allShots?: boolean; capUsdCents?: number } = {}): { projectId: string; shotId: string; shotIds: string[] } {
   const { creative, budget, db } = env.services;
   const projectId = 'PRJ-LAMPLIGHT';
   const shotId = 'SC010-SH020';
@@ -151,7 +160,7 @@ export function readyForGeneration(env: TestEnv, opts: { cap?: number; cost?: nu
     creative.buildPromptPackage(projectId, id, { model: 'kling-3-pro-t2v' });
   }
   budget.setModelCost('kling-3-pro-t2v', opts.cost ?? 2, 'test fixture figure');
-  budget.setBudget(projectId, { capCredits: opts.cap ?? 100, generationEnabled: opts.enabled ?? true, pilot: true, approvedNote: 'Owner approved in test' });
+  budget.setBudget(projectId, { capCredits: opts.cap ?? 100, capUsdCents: opts.capUsdCents ?? 1000, generationEnabled: opts.enabled ?? true, pilot: true, approvedNote: 'Owner approved in test' });
   const bundle = creative.bundle(projectId);
   bundle.project.state = 'in_generation';
   db.prepare("UPDATE projects SET bundle=?, state='in_generation' WHERE id=?").run(JSON.stringify(bundle), projectId);

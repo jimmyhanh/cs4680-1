@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { nowIso, transaction, type Db } from '../db/database.js';
 import type { CreativeService } from '../creative/service.js';
 import type { ShotState } from '../creative/states.js';
-import { ProviderError, type GenerationProvider } from '../higgsfield/client.js';
+import { ProviderError, usdToCentsCeil, type GenerationProvider } from '../higgsfield/client.js';
 import { mockSvg } from '../higgsfield/mock.js';
 import type { MediaPort, MediaKind } from '../integrations/media-port.js';
 import { audit } from '../lib/audit.js';
@@ -41,13 +41,7 @@ export type JobStatus =
   | 'not_submitted'
   | 'rejected';
 
-/**
- * Higgsfield documents an authoritative, account-specific USD estimate (POST /estimate/<model path>,
- * docs/concepts/billing-and-retention). Owner-entered credit rates cannot enforce a real cost cap,
- * so live paid submission is refused until that estimate drives reservations in integer USD cents.
- */
-export const LIVE_SPEND_BLOCKED =
-  "Paid live generation is blocked: budgets do not yet use Higgsfield's authoritative USD estimate (POST /estimate/<model path>). Planning, mock runs and review still work.";
+const fmtUsd = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 export const OPEN_STATUSES: JobStatus[] = ['pending', 'submitting', 'queued', 'in_progress', 'downloading', 'needs_reconciliation'];
 /** Attempts that count toward a shot's max_attempts (everything that may have reached the provider). */
@@ -73,6 +67,9 @@ export interface Job {
   nextAttemptAt: string | null;
   lastError: string | null;
   estimatedCredits: number;
+  /** Higgsfield's USD estimate for this exact request, as returned, and rounded up to cents. */
+  estimateUsd: string | null;
+  estimateUsdCents: number | null;
   isMock: boolean;
   createdAt: string;
   updatedAt: string;
@@ -102,6 +99,8 @@ function mapJob(r: Row): Job {
     nextAttemptAt: (r['next_attempt_at'] as string | null) ?? null,
     lastError: (r['last_error'] as string | null) ?? null,
     estimatedCredits: r['estimated_credits'] as number,
+    estimateUsd: (r['estimate_usd'] as string | null) ?? null,
+    estimateUsdCents: (r['estimate_usd_cents'] as number | null) ?? null,
     isMock: r['is_mock'] === 1,
     createdAt: r['created_at'] as string,
     updatedAt: r['updated_at'] as string,
@@ -149,6 +148,7 @@ export class GenerationService {
     const problems: string[] = [];
     if (this.provider.mode === 'disabled') problems.push(this.provider.disabledReason ?? 'Higgsfield integration is disabled');
     if (this.provider.mode === 'mock') problems.push('Higgsfield is in DEVELOPMENT MOCK mode: attempts produce labelled placeholder cards, never real media');
+    if (this.provider.mode === 'live' && !this.provider.estimate) problems.push('The live provider cannot return an authoritative USD estimate, so paid generation is refused');
     if (this.provider.mode !== 'mock' && !this.media.available) problems.push(`Media verification unavailable: ${this.media.reason}`);
     return { ok: this.provider.mode === 'live' && this.media.available, problems, mode: this.provider.mode };
   }
@@ -198,6 +198,10 @@ export class GenerationService {
       if (used >= maxAttempts) throw conflict('attempts_exhausted', `${shotId} has used ${used}/${maxAttempts} attempts; only the Owner can raise max_attempts`);
 
       const isMock = this.provider.mode === 'mock';
+      if (!isMock) {
+        if (!this.provider.estimate) throw conflict('no_usd_estimate', 'The live provider cannot return an authoritative USD estimate, so paid generation is refused');
+        if (this.budget.summary(projectId).capUsdCents <= 0) throw conflict('usd_cap_required', 'The Owner must approve a USD cap (Budget) before paid generation; Higgsfield bills in USD');
+      }
       if (this.provider.mode === 'disabled') throw new AppError(423, 'provider_disabled', this.provider.disabledReason ?? 'Higgsfield integration is disabled');
       if (!isMock && !this.media.available) {
         throw new AppError(423, 'media_unavailable', `Refusing to spend credits on output that cannot be verified: ${this.media.reason}`);
@@ -360,11 +364,36 @@ export class GenerationService {
   private async submit(job: Job): Promise<void> {
     // Atomically re-check authorization and persist the attempt counter BEFORE the network call
     // (crash => needs_reconciliation). Nothing is sent if approval was withdrawn meanwhile.
+    // Live attempts: Higgsfield's authoritative USD estimate for this exact request, fetched first
+    // (an estimate never creates work) and reserved below in the same transaction as the recheck.
+    let estimate: { usd: string; cents: number } | null = null;
+    if (!job.isMock && this.provider.mode === 'live') {
+      if (this.dispatchBlocker(job) === null) {
+        try {
+          if (!this.provider.estimate) throw new ProviderError('permanent', 'provider cannot estimate USD cost');
+          const { usd } = await this.provider.estimate({ apiPath: job.modelPath, body: job.requestBody });
+          estimate = { usd, cents: usdToCentsCeil(usd) };
+        } catch (err) {
+          this.estimateFailed(job, err);
+          return;
+        }
+      }
+    }
     const blocked = transaction(this.db, () => {
       const current = this.get(job.id);
       if (current.status !== 'pending') return { reason: `attempt is ${current.status}`, hold: true };
       const blocker = this.dispatchBlocker(current);
       if (blocker) return blocker;
+      if (!current.isMock && this.provider.mode === 'live') {
+        if (!estimate) return { reason: 'no USD estimate was obtained', hold: false };
+        const cap = this.budget.summary(job.projectId).capUsdCents;
+        const inUse = this.budget.usdInUse(job.projectId, job.id);
+        if (inUse + estimate.cents > cap) {
+          return { reason: `Higgsfield's estimate $${estimate.usd} (reserved as ${fmtUsd(estimate.cents)}) exceeds the remaining USD cap ${fmtUsd(Math.max(0, cap - inUse))}`, hold: false };
+        }
+        this.update(job.id, { estimate_usd: estimate.usd, estimate_usd_cents: estimate.cents });
+        this.event(job.id, 'submitting', `USD estimate $${estimate.usd} from Higgsfield; ${fmtUsd(estimate.cents)} reserved against the ${fmtUsd(cap)} cap`);
+      }
       this.update(job.id, { status: 'submitting', submit_attempts: job.submitAttempts + 1 });
       this.event(job.id, 'submitting', `submission ${job.submitAttempts + 1}/${job.maxSubmitAttempts} with Idempotency-Key ${job.idempotencyKey}`);
       return null;
@@ -407,6 +436,20 @@ export class GenerationService {
       } else {
         this.toReconciliation(job, `ambiguous submission (${e.message}); not resubmitted automatically`);
       }
+    }
+  }
+
+  /** An estimate failure never reached generation: retry a few times, then release (or reconcile). */
+  private estimateFailed(job: Job, err: unknown): void {
+    const e = err instanceof ProviderError ? err : new ProviderError('safe', errorText(err));
+    const tries = (this.db.prepare("SELECT COUNT(*) n FROM job_events WHERE job_id=? AND message LIKE 'USD estimate failed%'").get(job.id) as { n: number }).n + 1;
+    this.event(job.id, 'pending', `USD estimate failed (${tries}/3): ${e.message}`);
+    if (e.failure === 'safe' && tries < 3) {
+      this.update(job.id, { last_error: `USD estimate failed: ${e.message}`, next_attempt_at: this.later(10_000 * tries) });
+    } else if (this.mayHaveReachedProvider(job)) {
+      this.toReconciliation(job, `not resent: no USD estimate (${e.message}); an earlier submission may have been accepted`);
+    } else {
+      this.finish(job, 'not_submitted', `not sent: no USD estimate (${e.message}); reservation released`, 'prompt_ready');
     }
   }
 
