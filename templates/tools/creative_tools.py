@@ -41,9 +41,58 @@ def costumes_of(bundle):
     return [c for ch in bundle.get("characters", []) for c in ch.get("costumes", [])]
 
 
-def reference_errors(bundle):
-    """Dangling references and continuity rules the schema cannot express."""
+def raw_ids(bundle):
+    """Every declared ID with where it was declared, read from the raw arrays (before any dict/set)."""
+    sb = bundle.get("storyboard", {})
+    groups = {
+        "characters": bundle.get("characters", []),
+        "costumes": costumes_of(bundle),
+        "voices": bundle.get("voices", []),
+        "props": bundle.get("props", []),
+        "environments": bundle.get("environments", []),
+        "scenes": bundle.get("scenes", []),
+        "shots": bundle.get("shots", []),
+        "storyboard.frames": sb.get("frames", []),
+        "reference_requests": [r for k in ("characters", "props", "environments") for e in bundle.get(k, [])
+                               for r in e.get("reference_requests", [])]
+                              + [r for c in costumes_of(bundle) for r in c.get("reference_requests", [])]
+                              + sb.get("reference_requests", []),
+        "reviews": bundle.get("reviews", []),
+    }
+    return [(item["id"], group) for group, items in groups.items() for item in items]
+
+
+def duplicate_errors(bundle):
     errs = []
+    seen = {}
+    for ident, group in raw_ids(bundle):
+        seen.setdefault(ident, []).append(group)
+    errs += [f"duplicate id {i} ({', '.join(g)})" for i, g in sorted(seen.items()) if len(g) > 1]
+    boards = [wb["shot_id"] for wb in bundle.get("storyboard", {}).get("written_boards", [])]
+    errs += [f"duplicate written board for {s}" for s in sorted({s for s in boards if boards.count(s) > 1})]
+    pkgs = [(p["shot_id"], p["prompt_rev"]) for p in bundle.get("prompts", [])]
+    errs += [f"duplicate prompt package {s} rev {r}" for s, r in sorted({k for k in pkgs if pkgs.count(k) > 1})]
+    return errs
+
+
+def validate_bundle(bundle):
+    """Schema first; dependent reference checks run only on schema-valid input and never crash."""
+    errs = schema_errors(bundle)
+    if errs:
+        return errs + ["reference/continuity checks skipped until schema errors are fixed"]
+    return safe_reference_errors(bundle)
+
+
+def safe_reference_errors(bundle):
+    try:
+        return reference_errors(bundle)
+    except (KeyError, TypeError, AttributeError, ValueError, StopIteration) as exc:
+        return [f"malformed bundle, reference checks aborted: {type(exc).__name__}: {exc}"]
+
+
+def reference_errors(bundle):
+    """Dangling references and continuity rules the schema cannot express. Assumes schema-valid input."""
+    errs = duplicate_errors(bundle)
     chars = {c["id"]: c for c in bundle.get("characters", [])}
     costumes = {c["id"]: c for c in costumes_of(bundle)}
     voices = {v["id"] for v in bundle.get("voices", [])}
@@ -52,10 +101,6 @@ def reference_errors(bundle):
     scenes = {s["id"]: s for s in bundle.get("scenes", [])}
     shots = {s["id"]: s for s in bundle.get("shots", [])}
     frames = {f["id"] for f in bundle.get("storyboard", {}).get("frames", [])}
-
-    all_ids = list(chars) + list(costumes) + list(voices) + list(props) + list(envs) + list(scenes) + list(shots)
-    dupes = {i for i in all_ids if all_ids.count(i) > 1}
-    errs += [f"duplicate id {i}" for i in sorted(dupes)]
 
     def need(ref, pool, where):
         if ref is not None and ref not in pool:
@@ -286,7 +331,10 @@ def main(argv):
         for e in errs:
             print(f"  - {e}")
         failed |= bool(errs)
-    errs = reference_errors(merged)
+    if failed:
+        print("cross-file references and continuity: SKIPPED (fix schema errors first)")
+        return 1
+    errs = safe_reference_errors(merged)
     print(f"cross-file references and continuity ({len(argv) - 2} file(s) merged): {'FAIL' if errs else 'PASS'}")
     for e in errs:
         print(f"  - {e}")

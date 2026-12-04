@@ -22,8 +22,8 @@ In the JSON templates, `<field: example>` marks a value to replace. IDs are kept
 ## Tools
 
 ```sh
-pip install jsonschema                     # only dependency
-python templates/tools/creative_tools.py validate <project files...>   # schema per file + merged cross-file/continuity checks
+pip install -r templates/tools/requirements.txt   # pinned jsonschema + its dependencies
+python templates/tools/creative_tools.py validate <project files...>   # schema per file; cross-file/continuity checks only if every file is schema-valid
 python templates/tools/creative_tools.py build-templates               # regenerate *.template.json from the fixture
 python -m unittest discover -s templates/tools -v
 ```
