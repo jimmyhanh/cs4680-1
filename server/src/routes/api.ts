@@ -9,6 +9,7 @@ import { ENTITY_COLLECTIONS, type Bundle, type Json } from '../creative/types.js
 import { CATALOG } from '../higgsfield/catalog.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 
+import { TASK_KINDS, type TaskKind } from '../services/tasks.js';
 const ProjectIdParam = z.object({ id: z.string().regex(/^PRJ-[A-Z0-9]+(?:-[A-Z0-9]+)*$/) });
 const ShotParam = ProjectIdParam.extend({ shotId: z.string().regex(/^SC[0-9]{3}[A-Z]?-SH[0-9]{3}[A-Z]?$/) });
 const EntityParam = ProjectIdParam.extend({ collection: z.enum(ENTITY_COLLECTIONS), entityId: z.string().regex(/^[A-Z0-9-]{3,80}$/) });
@@ -304,6 +305,43 @@ export async function registerRoutes(app: FastifyInstance, s: Services): Promise
 
   // ------------------------------------------------------------------ agents & GitHub
   app.get('/api/agents', async () => s.herdr.snapshot());
+
+  // ------------------------------------------------------------------ agent tasks (fixed kinds and roles)
+  const TaskParams = ProjectIdParam.extend({ taskId: z.string().regex(/^tsk_[0-9a-f]{12}$/) });
+  app.get('/api/projects/:id/tasks', async (req) => {
+    const { id } = ProjectIdParam.parse(req.params);
+    creative.getProject(id);
+    return { blocker: s.tasks.blocker(), kinds: s.tasks.kinds(), tasks: s.tasks.list(id) };
+  });
+  app.post('/api/projects/:id/tasks', async (req) => {
+    const { id } = ProjectIdParam.parse(req.params);
+    const body = z.object({ kind: z.enum(Object.keys(TASK_KINDS) as [TaskKind, ...TaskKind[]]), instructions: z.string().max(4000).default('') }).strict().parse(req.body);
+    return s.tasks.create(id, body.kind, body.instructions);
+  });
+  app.post('/api/projects/:id/tasks/:taskId/deliver', async (req) => {
+    const { id, taskId } = TaskParams.parse(req.params);
+    const body = z.object({ confirmResend: z.boolean().default(false) }).strict().parse(req.body ?? {});
+    return s.tasks.deliver(id, taskId, body);
+  });
+  app.post('/api/projects/:id/tasks/:taskId/mark-delivered', async (req) => {
+    const { id, taskId } = TaskParams.parse(req.params);
+    const body = z.object({ note: Reason.min(1) }).strict().parse(req.body);
+    return s.tasks.markDelivered(id, taskId, body.note);
+  });
+  app.post('/api/projects/:id/tasks/:taskId/import', async (req) => {
+    const { id, taskId } = TaskParams.parse(req.params);
+    return s.tasks.importResult(id, taskId);
+  });
+  app.post('/api/projects/:id/tasks/:taskId/decision', async (req) => {
+    const { id, taskId } = TaskParams.parse(req.params);
+    const body = z.object({ decision: z.enum(['approved', 'rejected']), note: Reason.default('') }).strict().parse(req.body);
+    return s.tasks.decide(id, taskId, body.decision, body.note);
+  });
+  app.post('/api/projects/:id/tasks/:taskId/cancel', async (req) => {
+    const { id, taskId } = TaskParams.parse(req.params);
+    const body = z.object({ note: Reason.default('') }).strict().parse(req.body ?? {});
+    return s.tasks.cancel(id, taskId, body.note);
+  });
 
   app.get('/api/github', async () => s.github.activity());
 

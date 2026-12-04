@@ -939,3 +939,9 @@ dialog::backdrop {
 .filmstrip::after {
   min-width: 1000px;
 }
+
+/* Agent task rows: separated like log entries on a call sheet. */
+.task {
+  border-top: 1px solid var(--leader);
+  padding-top: 12px;
+}

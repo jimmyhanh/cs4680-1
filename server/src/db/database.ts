@@ -162,6 +162,26 @@ const MIGRATIONS: string[] = [
   ALTER TABLE generation_jobs ADD COLUMN estimate_usd TEXT;
   ALTER TABLE generation_jobs ADD COLUMN estimate_usd_cents INTEGER;
   `,
+  // 5: Herdr task dispatch with persisted delivery receipts and validated, Owner-approved results.
+  `
+  CREATE TABLE agent_tasks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    role TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    instructions TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    pack_dir TEXT NOT NULL,
+    receipts TEXT NOT NULL DEFAULT '[]',
+    artifact TEXT,
+    import_errors TEXT NOT NULL DEFAULT '[]',
+    decision_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_agent_tasks_project ON agent_tasks (project_id, created_at);
+  `,
 ];
 
 export function openDatabase(dbPath: string): Db {

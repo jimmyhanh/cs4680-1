@@ -105,7 +105,7 @@ function JobDetail({ job: j, onChanged }: { job: Job; onChanged: () => Promise<v
       </div>
       {j.isMock && <MockBadge />}
       <p className="faint">
-        {j.modelId} · {credits(j.estimatedCredits)} credits · prompt revision {j.promptRev}
+        {j.modelId} · {j.estimateUsd ? `Higgsfield estimate $${j.estimateUsd} (reserved $${((j.estimateUsdCents ?? 0) / 100).toFixed(2)})` : 'no USD estimate yet'} · {credits(j.estimatedCredits)} planning credits · prompt revision {j.promptRev}
         <br />
         Idempotency key <code>{j.idempotencyKey}</code>
         {j.providerRequestId && (

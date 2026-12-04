@@ -102,7 +102,7 @@ export interface TestEnv {
   close(): Promise<void>;
 }
 
-export async function makeEnv(opts: { inspectOk?: boolean; dbPath?: string; dataDir?: string; mediaAvailable?: boolean; mediaPort?: (mediaDir: string) => MediaPort } = {}): Promise<TestEnv> {
+export async function makeEnv(opts: { inspectOk?: boolean; dbPath?: string; dataDir?: string; mediaAvailable?: boolean; mediaPort?: (mediaDir: string) => MediaPort; herdr?: HerdrAdapter } = {}): Promise<TestEnv> {
   const dataDir = opts.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'studio-test-'));
   const config = loadConfig({ NODE_ENV: 'test', STUDIO_DATA_DIR: dataDir, STUDIO_OWNER_PASSWORD_HASH: PASSWORD_HASH, STUDIO_SESSION_SECRET: 'x'.repeat(40) });
   const dbPath = opts.dbPath ?? config.dbPath;
@@ -110,7 +110,7 @@ export async function makeEnv(opts: { inspectOk?: boolean; dbPath?: string; data
   const provider = new FakeProvider();
   const media = opts.mediaPort ? Object.assign(opts.mediaPort(config.mediaDir), { downloads: [] as string[] }) : fakeMedia(config.mediaDir, { inspectOk: opts.inspectOk ?? true });
   if (opts.mediaAvailable === false) (media as { available: boolean }).available = false;
-  const herdr = new HerdrAdapter('', { roster: [{ address: 't1q', role: 'Full-Stack Engineer' }], workspace: '' }, async (args) => {
+  const herdr = opts.herdr ?? new HerdrAdapter('', { roster: [{ address: 't1q', role: 'Full-Stack Engineer' }], workspace: '' }, async (args) => {
     if (args[0] === 'ls') return JSON.stringify({ terminals: [{ address: 't1q', agent: 'claude.exe', where: 'x' }, { address: 't1', agent: 'powershell.exe' }] });
     if (args[0] === 'get') return JSON.stringify({ status: { app: 'claude-code', state: 'working', msg: 'building' }, labels: { role: 'lead-engineer' }, title: 'AI Cinema Studio' });
     if (args[0] === 'read') return JSON.stringify({ text: 'screen text' });

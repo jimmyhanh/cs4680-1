@@ -75,6 +75,12 @@ export interface ProjectSummary {
 }
 
 export interface Budget {
+  /** Authoritative USD figures in integer cents; all are Higgsfield ESTIMATES, never confirmed charges. */
+  capUsdCents: number;
+  reservedUsdCents: number;
+  committedUsdCents: number;
+  refundExpectedUsdCents: number;
+  remainingUsdCents: number;
   capCredits: number;
   generationEnabled: boolean;
   pilot: boolean;
@@ -119,6 +125,8 @@ export interface Job {
   providerRequestId: string | null;
   lastError: string | null;
   estimatedCredits: number;
+  estimateUsd: string | null;
+  estimateUsdCents: number | null;
   isMock: boolean;
   createdAt: string;
   updatedAt: string;

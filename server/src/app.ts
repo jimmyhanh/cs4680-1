@@ -11,6 +11,7 @@ import type { Db } from './db/database.js';
 import type { GenerationProvider } from './higgsfield/client.js';
 import { GithubAdapter } from './integrations/github.js';
 import { HerdrAdapter, rosterFromRegistry } from './integrations/herdr.js';
+import { TaskService } from './services/tasks.js';
 import { SCHEMA_PATH } from './creative/schema.js';
 import type { MediaPort } from './integrations/media-port.js';
 import { GenerationService } from './jobs/generation.js';
@@ -40,6 +41,7 @@ export interface Services {
   generation: GenerationService;
   renders: RenderService;
   herdr: HerdrAdapter;
+  tasks: TaskService;
   github: GithubAdapter;
   media: MediaPort;
   sessions: SessionStore;
@@ -54,11 +56,14 @@ export function createServices(deps: AppDeps): Services {
   const budget = new BudgetService(deps.db);
   const generation = new GenerationService(deps.db, creative, budget, deps.provider, deps.media, bus, { mediaDir: deps.config.mediaDir });
   const renders = new RenderService(deps.db, creative, deps.media, bus, deps.config.mediaDir);
+  const herdr = deps.herdr ?? new HerdrAdapter(deps.config.herdrPath, { roster: rosterFromRegistry(REGISTRY_PATH), workspace: deps.config.herdrWorkspace });
+  const tasks = new TaskService(deps.db, creative, herdr, bus, path.join(deps.config.dataDir, 'tasks'));
   creative.setGateContext({
     budget: (projectId) => budget.summary(projectId),
     pipelineReady: () => generation.readiness(),
     render: (projectId, kind) => renders.latestVerified(projectId, kind),
     cancelOpenJobs: (projectId) => generation.cancelOpenForProject(projectId),
+    openTasks: (projectId) => tasks.gateBlockers(projectId),
   });
   return {
     config: deps.config,
@@ -68,7 +73,8 @@ export function createServices(deps: AppDeps): Services {
     budget,
     generation,
     renders,
-    herdr: deps.herdr ?? new HerdrAdapter(deps.config.herdrPath, { roster: rosterFromRegistry(REGISTRY_PATH), workspace: deps.config.herdrWorkspace }),
+    herdr,
+    tasks,
     github: deps.github ?? new GithubAdapter(deps.config.github.repository, deps.config.github.token),
     media: deps.media,
     sessions: new SessionStore(deps.db),

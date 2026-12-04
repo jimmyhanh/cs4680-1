@@ -65,6 +65,20 @@
   - **Task dispatch is not implemented** (scoped out). `docs/studio-app.md` lists the safety rules any future dispatch must follow.
 - **`test:media`:** Vitest runs `server/test/media.test.ts` (the real `downloadMedia` with stubbed DNS and transport, the size cap, the host allowlist, collision and crash reuse) and `server/test/media-smoke.test.ts` (real ffmpeg/ffprobe: download, inspect, assemble). With `REQUIRE_MEDIA_TOOLS=1`, missing tools or test files make it fail with exit 1.
 
+## Follow-up on `feat/usd-estimate-task-dispatch` (EP request after PR #9)
+
+- **Authoritative USD estimate:**
+  - `LiveHiggsfieldProvider.estimate` calls `POST /estimate/<model path>` with the exact body.
+  - `usdToCentsCeil` rounds up with integer arithmetic, and any positive amount costs at least 1 cent.
+  - Each project has a USD ledger, with a cap the Owner approves.
+  - At dispatch, the estimate is fetched first. One transaction then rechecks hold, stage, approval, the credit cap and the USD cap (other attempts included), and reserves the estimate before the POST.
+  - A failed estimate is retried at most 3 times and the attempt is never sent without one. A manual resend asks for a fresh estimate.
+  - Failed, nsfw and canceled attempts stay committed and are shown as refund expected.
+  - Live mode is selectable again when the server has credentials.
+  - Tested with a fake provider and fake fetch only. There were no credentials and no spend.
+- **Herdr task dispatch:** fixed kinds and roles; task packs on local storage; fresh target metadata checks; `hc send --if idle` only; persisted receipts; ambiguous deliveries never retried automatically; strict import validation; Owner approval before anything is applied; open tasks block gates. The UI shows a blocker when agents are not configured. Tested with a fake `hc` runner; no real terminal was typed into.
+- **Real media tools:** `FFMPEG_PATH=C:/Users/hohun/cs4680/tools/ffmpeg/ffmpeg.exe`, `FFPROBE_PATH=…/ffprobe.exe` and `REQUIRE_MEDIA_TOOLS=1 npm run test:media` give 7/7, including the real ffmpeg/ffprobe download → inspect → assemble smoke test.
+
 ## Verification
 
 All run locally on Windows, Node 22.20, on the `fix/studio-hardening` tree:
@@ -120,10 +134,12 @@ Earlier run:
 ## Blockers and limitations (honest)
 
 - **No paid generation has ever run.** Budget is zero. No Higgsfield credentials are configured, and the live client is unexercised against the real API.
-- **Media is not verified on a real machine yet.** ffmpeg and ffprobe are not installed here, so the real-tools smoke test runs only in CI. The Higgsfield output CDN host is unverified, so `MEDIA_DOWNLOAD_HOSTS` is empty by default and real downloads stay refused.
-- **Paid live generation is blocked** until the authoritative USD estimate is integrated.
+- **Media:**
+  - The local ffmpeg/ffprobe smoke test passes. A real Higgsfield output has never been downloaded.
+  - The output CDN host is unverified, so `MEDIA_DOWNLOAD_HOSTS` is empty by default and real downloads stay refused.
+- **Live generation is implemented but never exercised.** No credentials and no USD cap are approved. The estimate endpoint has only been tested against a fake.
 - **No independent QA identity exists.** Release is possible only as a recorded Owner override.
-- **Herdr task dispatch is not implemented.**
+- **Herdr task dispatch is implemented but not yet exercised against a real agent.** Only fake `hc` tests have run, deliberately: nothing was typed into a teammate's terminal.
 - **Image-to-video is blocked** until a Higgsfield start-frame upload path is verified.
 - **No text-generation provider** exists. Screenplays and bibles are written by people.
 - **Model costs** must be entered by the Owner from the official pricing page. Estimates stay incomplete until then.

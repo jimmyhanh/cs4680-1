@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Blockers, ErrorNote, StateBadge, when } from '../../components/ui';
 import { api, stateLabel, type Json } from '../../lib/api';
 import { useAction } from '../../lib/hooks';
+import AgentTasks from './AgentTasks';
 import type { TabProps } from './ProjectPage';
 
 const ROLE_LABEL: Record<string, string> = { owner: 'Studio Owner', executive_producer: 'Executive Producer', creative_director: 'Creative Director', qa: 'QA' };
@@ -13,6 +14,7 @@ export default function Overview({ project: p, reload }: TabProps) {
       <div className="stack">
         <NextGate project={p} reload={reload} />
         {p.warnings.length > 0 && <Blockers title="Continuity references to fix" items={p.warnings} />}
+        <AgentTasks project={p} reload={reload} />
         <Lifecycle project={p} reload={reload} />
       </div>
       <div className="stack">
