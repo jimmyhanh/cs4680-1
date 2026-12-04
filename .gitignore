@@ -1,11 +1,24 @@
-__pycache__/
-*.pyc
+# dependencies and builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets: never commit credentials
 .env
 .env.*
 !.env.example
 !.env.sample
-node_modules/
-coverage/
-dist/
+
+# runtime data and generated media stay out of Git
+data/
 media/
 exports/
+*.sqlite
+*.sqlite-*
+*.db
+
+# tooling
+__pycache__/
+*.pyc
+.DS_Store
