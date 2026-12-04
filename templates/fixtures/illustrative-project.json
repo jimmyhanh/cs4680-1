@@ -1,0 +1,484 @@
+{
+  "schema_version": "1",
+  "project_id": "PRJ-EXAMPLE-LAMPLIGHT",
+  "project": {
+    "id": "PRJ-EXAMPLE-LAMPLIGHT",
+    "title": "ILLUSTRATIVE EXAMPLE - Lamplight (not a real production, no media generated)",
+    "illustrative": true,
+    "state": "draft",
+    "runtime_target_s": 12,
+    "genre": [
+      "Drama"
+    ],
+    "audience": "General",
+    "visual_style": "Photorealistic, quiet, cold blue night against warm lamplight",
+    "budget_ceiling": 0,
+    "budget_unit": null,
+    "max_attempts": 3,
+    "logline": "On the last night before the lighthouse is automated, its keeper lights the lamp by hand one final time.",
+    "synopsis": "A keeper climbs to the lamp room during a rising storm, finds the automatic switch already installed, and chooses to strike a match anyway.",
+    "structure": [
+      {
+        "beat_id": "B01",
+        "act": 1,
+        "name": "Ritual",
+        "summary": "Mara reaches the lamp room as she has every night.",
+        "target_time_s": 0
+      },
+      {
+        "beat_id": "B02",
+        "act": 2,
+        "name": "Choice",
+        "summary": "She sees the new switch and lights the lamp by hand.",
+        "target_time_s": 10
+      }
+    ],
+    "style": {
+      "look": "photorealistic, 35mm film, soft halation on practical lights",
+      "palette": [
+        {
+          "name": "storm blue",
+          "hex": "#1F3A4D"
+        },
+        {
+          "name": "brass",
+          "hex": "#B5893A"
+        },
+        {
+          "name": "lamp amber",
+          "hex": "#F2A541"
+        },
+        {
+          "name": "salt white",
+          "hex": "#E8E4DA"
+        }
+      ],
+      "contrast": "medium-high",
+      "grain": "fine",
+      "lens_family": "spherical primes",
+      "aspect_ratio": "16:9",
+      "fps": 24,
+      "resolution": "1920x1080",
+      "forbidden": [
+        "no text or logos in frame",
+        "no lens flares",
+        "no modern clothing brands"
+      ]
+    },
+    "origin": {
+      "kind": "template"
+    }
+  },
+  "characters": [
+    {
+      "id": "CHR-MARA",
+      "name": "Mara",
+      "role_in_story": "protagonist",
+      "identity": {
+        "age_range": "60-65",
+        "build": "lean, wiry",
+        "height_class": "average",
+        "skin_tone": "weathered olive",
+        "face": "long face, deep crow's feet, thin lips",
+        "eyes": "grey-green",
+        "hair": "silver, shoulder length, tied back in a low knot",
+        "distinguishing_marks": [
+          "small scar across left eyebrow"
+        ]
+      },
+      "anchor_description": "a lean woman in her early sixties with weathered olive skin, grey-green eyes, a small scar across her left eyebrow, and silver hair tied in a low knot",
+      "personality": "Patient, private, stubborn about small rituals.",
+      "speech_style": "Few words, dry.",
+      "voice_id": "VOC-MARA",
+      "arc": {
+        "want": "to keep the lamp",
+        "need": "to let it go with dignity",
+        "change": "lights it one last time as a farewell rather than a protest"
+      },
+      "costumes": [
+        {
+          "id": "CST-MARA-01",
+          "character_id": "CHR-MARA",
+          "name": "Night watch",
+          "anchor_description": "a heavy navy wool fisherman's sweater, dark oilskin trousers, scuffed brown leather boots",
+          "props_worn": [],
+          "damage_state": "sweater cuff frayed on right sleeve",
+          "reference_requests": [],
+          "rev": 1,
+          "history": [],
+          "lock": null,
+          "status": "active"
+        }
+      ],
+      "reference_requests": [
+        {
+          "id": "REF-CHR-MARA-01",
+          "target_id": "CHR-MARA",
+          "view": "front",
+          "background": "neutral mid-grey",
+          "lighting": "flat even studio light",
+          "source": "none",
+          "asset_id": null,
+          "attempt_id": null,
+          "approved": false
+        },
+        {
+          "id": "REF-CHR-MARA-02",
+          "target_id": "CHR-MARA",
+          "view": "three_quarter",
+          "background": "neutral mid-grey",
+          "lighting": "flat even studio light",
+          "source": "none",
+          "asset_id": null,
+          "attempt_id": null,
+          "approved": false
+        },
+        {
+          "id": "REF-CHR-MARA-03",
+          "target_id": "CHR-MARA",
+          "view": "profile",
+          "background": "neutral mid-grey",
+          "lighting": "flat even studio light",
+          "source": "none",
+          "asset_id": null,
+          "attempt_id": null,
+          "approved": false
+        }
+      ],
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    }
+  ],
+  "voices": [
+    {
+      "id": "VOC-MARA",
+      "character_id": "CHR-MARA",
+      "timbre": "low, slightly husky",
+      "pitch": "alto",
+      "pace": "slow, with long pauses",
+      "accent": "soft coastal northern English",
+      "emotional_range": "restrained; warmth shows only in pauses",
+      "do_not": [
+        "no theatrical projection"
+      ],
+      "provider_voice_ref": null,
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    }
+  ],
+  "props": [
+    {
+      "id": "PRP-MATCHBOX",
+      "name": "Brass matchbox",
+      "anchor_description": "a small dented brass matchbox with a worn striker strip",
+      "owner_character": "CHR-MARA",
+      "hero": true,
+      "reference_requests": [],
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    }
+  ],
+  "environments": [
+    {
+      "id": "ENV-LAMP-ROOM",
+      "name": "Lighthouse lamp room",
+      "interior": true,
+      "anchor_description": "a cramped circular lighthouse lamp room with a large brass-framed Fresnel lens at the centre, rain-streaked windows on all sides, and an iron spiral stair opening in the floor",
+      "layout_notes": "Stair opening at south side of floor; lens centre; new grey automatic switch box mounted on the east wall by the door.",
+      "palette": [
+        "#1F3A4D",
+        "#B5893A",
+        "#F2A541"
+      ],
+      "practical_lights": [
+        "lamp in Fresnel lens (warm, once lit)",
+        "distant storm lightning (cool)"
+      ],
+      "time_of_day_variants": [
+        "night"
+      ],
+      "weather_variants": [
+        "rising storm"
+      ],
+      "reference_requests": [],
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "SC010",
+      "order": 0,
+      "heading": "INT. LAMP ROOM - NIGHT",
+      "environment_id": "ENV-LAMP-ROOM",
+      "time_of_day": "night",
+      "weather": "rising storm, rain on glass",
+      "continuity_state": "lamp still unlit",
+      "characters": [
+        "CHR-MARA"
+      ],
+      "wardrobe": {
+        "CHR-MARA": "CST-MARA-01"
+      },
+      "props": [
+        "PRP-MATCHBOX"
+      ],
+      "axis": "stair opening (frame left) to lens (frame right)",
+      "key_light": "cool blue from windows, camera right; warm lamp after ignition",
+      "purpose": "Mara accepts the end of her role by choosing to light the lamp by hand.",
+      "story_beat": "B02",
+      "summary": "Mara reaches the top, sees the switch, strikes a match.",
+      "dialogue": [
+        {
+          "character_id": "CHR-MARA",
+          "voice_id": "VOC-MARA",
+          "text": "One more night.",
+          "delivery": "quiet, to herself",
+          "off_screen": false
+        }
+      ],
+      "est_duration_s": 12,
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    }
+  ],
+  "shots": [
+    {
+      "id": "SC010-SH010",
+      "scene_id": "SC010",
+      "order": 0,
+      "camera": {
+        "framing": "wide",
+        "angle": "low",
+        "lens_mm": 24,
+        "movement": "static",
+        "movement_speed": "none",
+        "duration_s": 6,
+        "depth_of_field": "deep",
+        "lighting": "cool blue window light from camera right, storm flicker",
+        "screen_direction": "L>R"
+      },
+      "action": "Mara climbs out of the stair opening into the dark lamp room and stops, looking toward the east wall.",
+      "performance": "Breathing hard, then very still.",
+      "characters": [
+        {
+          "character_id": "CHR-MARA",
+          "frame_position": "left",
+          "eyeline": "switch box, frame right"
+        }
+      ],
+      "costumes": [
+        "CST-MARA-01"
+      ],
+      "props": [],
+      "environment_id": "ENV-LAMP-ROOM",
+      "voice_ids": [],
+      "dialogue_refs": [],
+      "match_from": null,
+      "transition_in": "fade_in",
+      "transition_out": "cut",
+      "negative": "extra people, text",
+      "generation_kind": "image_to_video",
+      "requirements": {
+        "needs_start_frame": true,
+        "needs_end_frame": false,
+        "needs_audio": false,
+        "needs_character_reference": true,
+        "max_duration_s": 6
+      },
+      "preferred_model": null,
+      "start_frame": "SB-SC010-SH010-START",
+      "end_frame": null,
+      "state": "planned",
+      "continuity_stale": false,
+      "stale_causes": [],
+      "approved_attempt_id": null,
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    },
+    {
+      "id": "SC010-SH020",
+      "scene_id": "SC010",
+      "order": 1,
+      "camera": {
+        "framing": "close_up",
+        "angle": "eye_level",
+        "lens_mm": 85,
+        "movement": "slow push-in",
+        "movement_speed": "slow",
+        "duration_s": 5,
+        "depth_of_field": "shallow",
+        "lighting": "cool window light camera right, then warm match flare from below",
+        "screen_direction": "static"
+      },
+      "action": "Mara strikes a match from the brass matchbox; the flame lights her face.",
+      "performance": "A small private smile.",
+      "characters": [
+        {
+          "character_id": "CHR-MARA",
+          "frame_position": "center",
+          "eyeline": "lens, frame right"
+        }
+      ],
+      "costumes": [
+        "CST-MARA-01"
+      ],
+      "props": [
+        {
+          "prop_id": "PRP-MATCHBOX",
+          "held_by": "CHR-MARA",
+          "hand": "left"
+        }
+      ],
+      "environment_id": "ENV-LAMP-ROOM",
+      "voice_ids": [
+        "VOC-MARA"
+      ],
+      "dialogue_refs": [
+        0
+      ],
+      "match_from": "SC010-SH010",
+      "cut_on": "Mara turns from the switch toward the lens",
+      "transition_in": "cut",
+      "transition_out": "fade_out",
+      "negative": "extra fingers, text",
+      "generation_kind": "image_to_video",
+      "requirements": {
+        "needs_start_frame": true,
+        "needs_end_frame": true,
+        "needs_audio": false,
+        "needs_character_reference": true,
+        "max_duration_s": 5
+      },
+      "preferred_model": null,
+      "start_frame": "SB-SC010-SH020-START",
+      "end_frame": "SB-SC010-SH020-END",
+      "state": "planned",
+      "continuity_stale": false,
+      "stale_causes": [],
+      "approved_attempt_id": null,
+      "rev": 1,
+      "history": [],
+      "lock": null,
+      "status": "active"
+    }
+  ],
+  "storyboard": {
+    "written_boards": [
+      {
+        "shot_id": "SC010-SH010",
+        "composition": "Mara small in lower-left third emerging from stair hole; lens dominates right two-thirds; windows behind.",
+        "movement_path": "static",
+        "key_pose_start": "Head and shoulders rising out of stair opening",
+        "key_pose_end": "Standing, face turned to east wall",
+        "notes": "Hold on stillness for 2 s before cut."
+      },
+      {
+        "shot_id": "SC010-SH020",
+        "composition": "Centred face, matchbox low in frame; window streaks soft behind.",
+        "movement_path": "push from medium-close to close-up",
+        "key_pose_start": "Match against striker, face in blue shadow",
+        "key_pose_end": "Flame lit, face warm, small smile",
+        "notes": ""
+      }
+    ],
+    "frames": [
+      {
+        "id": "SB-SC010-SH010-START",
+        "shot_id": "SC010-SH010",
+        "role": "start",
+        "source": "none",
+        "asset_id": null,
+        "attempt_id": null,
+        "rights_confirmed": false,
+        "approved": false
+      },
+      {
+        "id": "SB-SC010-SH020-START",
+        "shot_id": "SC010-SH020",
+        "role": "start",
+        "source": "none",
+        "asset_id": null,
+        "attempt_id": null,
+        "rights_confirmed": false,
+        "approved": false
+      },
+      {
+        "id": "SB-SC010-SH020-END",
+        "shot_id": "SC010-SH020",
+        "role": "end",
+        "source": "none",
+        "asset_id": null,
+        "attempt_id": null,
+        "rights_confirmed": false,
+        "approved": false
+      }
+    ],
+    "reference_requests": []
+  },
+  "prompts": [
+    {
+      "shot_id": "SC010-SH020",
+      "prompt_rev": 1,
+      "generation_kind": "image_to_video",
+      "inputs": [
+        {
+          "entity_id": "SC010-SH020",
+          "rev": 1
+        },
+        {
+          "entity_id": "SC010",
+          "rev": 1
+        },
+        {
+          "entity_id": "CHR-MARA",
+          "rev": 1
+        },
+        {
+          "entity_id": "CST-MARA-01",
+          "rev": 1
+        },
+        {
+          "entity_id": "PRP-MATCHBOX",
+          "rev": 1
+        },
+        {
+          "entity_id": "ENV-LAMP-ROOM",
+          "rev": 1
+        }
+      ],
+      "sections": {
+        "framing": "close_up eye_level shot, 85mm lens, slow push-in",
+        "subject": "a lean woman in her early sixties with weathered olive skin, grey-green eyes, a small scar across her left eyebrow, and silver hair tied in a low knot, wearing a heavy navy wool fisherman's sweater, dark oilskin trousers, scuffed brown leather boots, holding a small dented brass matchbox with a worn striker strip",
+        "action": "Mara strikes a match from the brass matchbox; the flame lights her face.",
+        "performance": "A small private smile.",
+        "environment": "a cramped circular lighthouse lamp room with a large brass-framed Fresnel lens at the centre, rain-streaked windows on all sides, and an iron spiral stair opening in the floor, night, rising storm, rain on glass, lamp still unlit",
+        "lighting": "cool window light camera right, then warm match flare from below",
+        "style": "photorealistic, 35mm film, soft halation on practical lights, palette storm blue, brass, lamp amber, salt white, fine grain, medium-high contrast",
+        "constraints": "no text or logos in frame, no lens flares, no modern clothing brands, extra fingers, text"
+      },
+      "prompt": "close_up eye_level shot, 85mm lens, slow push-in. a lean woman in her early sixties with weathered olive skin, grey-green eyes, a small scar across her left eyebrow, and silver hair tied in a low knot, wearing a heavy navy wool fisherman's sweater, dark oilskin trousers, scuffed brown leather boots, holding a small dented brass matchbox with a worn striker strip. Mara strikes a match from the brass matchbox; the flame lights her face. A small private smile. a cramped circular lighthouse lamp room with a large brass-framed Fresnel lens at the centre, rain-streaked windows on all sides, and an iron spiral stair opening in the floor, night, rising storm, rain on glass, lamp still unlit. cool window light camera right, then warm match flare from below. photorealistic, 35mm film, soft halation on practical lights, palette storm blue, brass, lamp amber, salt white, fine grain, medium-high contrast.",
+      "negative_prompt": "no text or logos in frame, no lens flares, no modern clothing brands, extra fingers, text",
+      "reference_asset_ids": [],
+      "start_frame": "SB-SC010-SH020-START",
+      "end_frame": "SB-SC010-SH020-END",
+      "duration_s": 5,
+      "aspect_ratio": "16:9",
+      "model": null,
+      "validated": false
+    }
+  ],
+  "reviews": []
+}
