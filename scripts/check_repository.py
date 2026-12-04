@@ -5,6 +5,7 @@ import sys
 
 MEDIA_SUFFIXES = {'.mp4', '.mov', '.webm', '.wav', '.mp3', '.mkv', '.avi'}
 SECRET_NAMES = {'.env', 'id_rsa', 'id_ed25519', 'credentials.json'}
+DATABASE_SUFFIXES = {'.sqlite', '.sqlite3', '.db', '.db3'}
 
 
 def violations(name, size):
@@ -16,6 +17,8 @@ def violations(name, size):
         findings.append('potential credential file; remove and inspect securely')
     if path.suffix.lower() in MEDIA_SUFFIXES:
         findings.append('store generated media outside ordinary Git commits')
+    if path.suffix.lower() in DATABASE_SUFFIXES or path.name.lower().endswith(('-wal', '-shm')):
+        findings.append('runtime databases must remain outside Git')
     if size > 10 * 1024 * 1024:
         findings.append('file exceeds the 10 MiB repository limit')
     return findings

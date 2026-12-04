@@ -19,3 +19,8 @@ class RepositoryQualityTests(unittest.TestCase):
 
     def test_source_is_allowed(self):
         self.assertEqual(violations('src/app.ts', 2000), [])
+
+    def test_runtime_databases_are_rejected(self):
+        for name in ['data/studio.sqlite', 'data/studio.sqlite-wal', 'data/studio.sqlite-shm', 'backup.DB']:
+            with self.subTest(name=name):
+                self.assertTrue(violations(name, 100))
