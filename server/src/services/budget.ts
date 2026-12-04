@@ -28,8 +28,23 @@ export const ceilCredits = (credits: number): number => {
   return fromCenti(Math.max(1, Math.ceil(credits * 100 - 1e-9)));
 };
 
+/** Higgsfield documents automatic refunds for these outcomes; until a refund is confirmed they stay committed. */
+export const REFUND_EXPECTED_STATUSES = ['failed', 'nsfw', 'canceled'] as const;
+
 export interface BudgetSummary {
   projectId: string;
+  /**
+   * Authoritative spending cap in integer USD cents, approved by the Owner. Live attempts reserve
+   * Higgsfield's own estimate for the exact request against it at dispatch. All USD figures here
+   * are ESTIMATES: actual charges are not read from Higgsfield, so no amount is ever a confirmed charge.
+   */
+  capUsdCents: number;
+  reservedUsdCents: number;
+  committedUsdCents: number;
+  /** Part of committed that Higgsfield says is refunded automatically (failed/nsfw/canceled); not yet confirmed. */
+  refundExpectedUsdCents: number;
+  remainingUsdCents: number;
+  /** Owner-entered planning figures (credits); they do not bind live spending. */
   capCredits: number;
   generationEnabled: boolean;
   pilot: boolean;
@@ -65,10 +80,24 @@ export class BudgetService {
       ).s;
     const reserved = sumCenti(RESERVED_STATUSES);
     const committed = sumCenti(COMMITTED_STATUSES);
+    const usd = (statuses: readonly string[]) =>
+      (
+        this.db
+          .prepare(`SELECT COALESCE(SUM(estimate_usd_cents),0) s FROM generation_jobs WHERE project_id=? AND is_mock=0 AND estimate_usd_cents IS NOT NULL AND status IN (${inList(statuses)})`)
+          .get(projectId) as { s: number }
+      ).s;
+    const capUsd = (b['cap_usd_cents'] as number) ?? 0;
+    const reservedUsd = usd(RESERVED_STATUSES);
+    const committedUsd = usd(COMMITTED_STATUSES);
     const mock = (this.db.prepare('SELECT COUNT(*) n FROM generation_jobs WHERE project_id=? AND is_mock=1').get(projectId) as { n: number }).n;
     const cap = toCenti(b['cap_credits'] as number);
     return {
       projectId,
+      capUsdCents: capUsd,
+      reservedUsdCents: reservedUsd,
+      committedUsdCents: committedUsd,
+      refundExpectedUsdCents: usd(REFUND_EXPECTED_STATUSES),
+      remainingUsdCents: Math.max(0, capUsd - reservedUsd - committedUsd),
       capCredits: fromCenti(cap),
       generationEnabled: b['generation_enabled'] === 1,
       pilot: b['pilot'] === 1,
@@ -87,7 +116,23 @@ export class BudgetService {
     return toCenti(s.reservedCredits) + toCenti(s.committedCredits) + toCenti(estimate) <= toCenti(s.capCredits);
   }
 
-  setBudget(projectId: string, input: { capCredits: number; generationEnabled: boolean; pilot: boolean; approvedNote: string }): BudgetSummary {
+  /**
+   * USD cents already reserved or committed for the project, excluding one attempt (the one being
+   * dispatched). Call inside the dispatch transaction.
+   */
+  usdInUse(projectId: string, exceptJobId: string): number {
+    return (
+      this.db
+        .prepare(
+          `SELECT COALESCE(SUM(estimate_usd_cents),0) s FROM generation_jobs WHERE project_id=? AND id<>? AND is_mock=0 AND estimate_usd_cents IS NOT NULL AND status IN (${inList([...RESERVED_STATUSES, ...COMMITTED_STATUSES])})`,
+        )
+        .get(projectId, exceptJobId) as { s: number }
+    ).s;
+  }
+
+  setBudget(projectId: string, input: { capCredits: number; capUsdCents?: number; generationEnabled: boolean; pilot: boolean; approvedNote: string }): BudgetSummary {
+    const capUsd = input.capUsdCents ?? this.summary(projectId).capUsdCents;
+    if (!Number.isSafeInteger(capUsd) || capUsd < 0 || capUsd > 10_000_000) throw badRequest('invalid_usd_cap', 'The USD cap must be a whole number of cents between $0 and $100,000');
     if (!Number.isFinite(input.capCredits) || input.capCredits < 0 || input.capCredits > 1_000_000) throw badRequest('invalid_cap', 'Cap must be between 0 and 1,000,000 credits');
     if (input.generationEnabled && input.capCredits > 0 && !input.approvedNote.trim()) {
       throw badRequest('approval_note_required', 'Record who approved this budget and when before enabling generation');
@@ -98,6 +143,9 @@ export class BudgetService {
       if (toCenti(input.capCredits) < used) {
         throw badRequest('cap_below_usage', `Cap cannot be lower than credits already reserved or committed (${fromCenti(used)})`);
       }
+      const usedUsd = cur.reservedUsdCents + cur.committedUsdCents;
+      if (capUsd < usedUsd) throw badRequest('cap_below_usage', `The USD cap cannot be lower than the estimates already reserved or committed ($${(usedUsd / 100).toFixed(2)})`);
+      this.db.prepare('UPDATE budgets SET cap_usd_cents=? WHERE project_id=?').run(capUsd, projectId);
       this.db
         .prepare('UPDATE budgets SET cap_credits=?, generation_enabled=?, pilot=?, approved_note=?, updated_at=? WHERE project_id=?')
         .run(fromCenti(toCenti(input.capCredits)), input.generationEnabled ? 1 : 0, input.pilot ? 1 : 0, input.approvedNote.slice(0, 500), nowIso(), projectId);

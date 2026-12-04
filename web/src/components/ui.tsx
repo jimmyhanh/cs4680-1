@@ -46,9 +46,9 @@ export function Loading({ what }: { what: string }) {
   return <p className="muted">Loading {what}…</p>;
 }
 
-const OK = new Set(['approved', 'completed', 'media_verified', 'released', 'ok', 'success', 'verified', 'available']);
+const OK = new Set(['approved', 'delivered', 'completed', 'media_verified', 'released', 'ok', 'success', 'verified', 'available']);
 const BAD = new Set(['failed', 'verification_failed', 'rejected', 'provider_failed', 'nsfw', 'cancelled', 'canceled', 'abandoned', 'failure', 'not_submitted']);
-const WARN = new Set(['needs_reconciliation', 'revision_requested', 'creative_review', 'running', 'queued', 'in_progress', 'submitting', 'downloading', 'pending', 'budget_reserved', 'submitted', 'working']);
+const WARN = new Set(['ambiguous', 'refused', 'imported', 'created', 'needs_reconciliation', 'revision_requested', 'creative_review', 'running', 'queued', 'in_progress', 'submitting', 'downloading', 'pending', 'budget_reserved', 'submitted', 'working']);
 
 export function StateBadge({ state }: { state: string }) {
   const cls = OK.has(state) ? 'ok' : BAD.has(state) ? 'bad' : WARN.has(state) ? 'warn' : '';

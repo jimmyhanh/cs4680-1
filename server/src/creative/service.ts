@@ -135,6 +135,8 @@ export interface GateContext {
   pipelineReady(): { ok: boolean; problems: string[] };
   render(projectId: string, kind: 'rough_cut' | 'final'): { id: string; assetId: string; sha256: string } | null;
   cancelOpenJobs(projectId: string): void;
+  /** Open agent tasks (dispatched but not approved/rejected/cancelled) block the next gate. */
+  openTasks(projectId: string): string[];
 }
 
 export class CreativeService {
@@ -873,6 +875,7 @@ export class CreativeService {
     const proj = bundle.project as Any;
     if (proj['illustrative'] && ['budget_requested', 'budget_approved', 'in_generation'].includes(to)) blockers.push('Illustrative example projects can never request budget or generate (§1.2)');
 
+    blockers.push(...(this.ctx.openTasks?.(projectId) ?? []));
     switch (gateFor(to)) {
       case 'P2':
         add(proj['title'] && proj['runtime_target_s'] && (proj['genre'] ?? []).length && proj['audience'] && proj['visual_style'], 'Brief needs title, runtime target, genre, audience and visual style');

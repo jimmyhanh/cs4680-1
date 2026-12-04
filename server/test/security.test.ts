@@ -112,12 +112,11 @@ describe('configuration and accounting', () => {
     expect(empty.available).toBe(false);
   });
 
-  it('never enables paid live submission until authoritative USD estimates exist', async () => {
-    const cfg = loadConfig({ HIGGSFIELD_MODE: 'live', HF_API_KEY_ID: 'id', HF_API_KEY_SECRET: 'secret' });
-    const p = selectProvider(cfg);
-    expect(p.mode).toBe('disabled');
-    expect(p.disabledReason).toMatch(/authoritative USD estimate/);
-    await expect(p.submit({ apiPath: 'higgsfield-ai/soul/standard', body: {}, idempotencyKey: 'k1' })).rejects.toThrow(/authoritative USD estimate/);
+  it('selects the live provider only with server credentials, and it can estimate USD', () => {
+    expect(() => loadConfig({ HIGGSFIELD_MODE: 'live' })).toThrow(/HF_API_KEY_ID and HF_API_KEY_SECRET/);
+    const live = selectProvider(loadConfig({ HIGGSFIELD_MODE: 'live', HF_API_KEY_ID: 'id', HF_API_KEY_SECRET: 'secret' }));
+    expect(live.mode).toBe('live');
+    expect(typeof live.estimate).toBe('function');
   });
 
   it('rounds credit amounts up to the next hundredth', () => {

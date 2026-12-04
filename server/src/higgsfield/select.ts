@@ -1,14 +1,19 @@
 import type { StudioConfig } from '../config.js';
-import { LIVE_SPEND_BLOCKED } from '../jobs/generation.js';
-import { DisabledProvider, type GenerationProvider } from './client.js';
+import { DisabledProvider, LiveHiggsfieldProvider, type GenerationProvider } from './client.js';
 import { MockProvider } from './mock.js';
 
+/**
+ * Picks the generation provider from server configuration. Live mode needs server-side
+ * credentials; every live dispatch then reserves Higgsfield's authoritative USD estimate against
+ * the Owner-approved USD cap before anything is sent (see GenerationService.submit).
+ */
 export function selectProvider(config: StudioConfig): GenerationProvider {
   switch (config.higgsfield.mode) {
     case 'live':
-      // Owner-entered credit rates cannot enforce a real cost cap. Paid submission stays off until
-      // reservations use Higgsfield's authoritative USD estimate (docs/concepts/billing-and-retention).
-      return new DisabledProvider(LIVE_SPEND_BLOCKED);
+      if (!config.higgsfield.keyId || !config.higgsfield.keySecret) {
+        return new DisabledProvider('HIGGSFIELD_MODE=live but HF_API_KEY_ID / HF_API_KEY_SECRET are not configured on the server');
+      }
+      return new LiveHiggsfieldProvider(config.higgsfield.baseUrl, config.higgsfield.keyId, config.higgsfield.keySecret);
     case 'mock':
       console.warn('HIGGSFIELD_MODE=mock: DEVELOPMENT MOCK provider active; no real media will be produced');
       return new MockProvider();
