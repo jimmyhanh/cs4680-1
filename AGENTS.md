@@ -6,10 +6,11 @@ Read your task sheet before work. Do not overwrite another agent's changes.
 Use isolated feature branches/worktrees for concurrent code changes. Coordinate initial root commit with Executive Producer. Verify remote before every push. Never force-push, bypass protections, or merge unreviewed code. Run tests, lint, type checks, security checks and production builds; report actual results only.
 
 ## Coordination
-Installed CLI: C:/Users/hohun/AppData/Local/Programs/herdr-core/hc.exe (0.1.23).
+Installed CLI: `hc` (herdr-core 0.1.23). Locate the executable through PATH or the local Herdr installation; configure its absolute path in the server environment when needed.
 Use its --help and --skill, then get/ls, label, send, and wait as documented. Older `herdr` is not on PATH. Commands may require sandbox approval. Never send into an approval prompt or bypass it. Do not start duplicate agents.
 Executive Producer t1j; Full-Stack Engineer t1q; Creative Director t1k; Production Engineer t1m; QA/DevOps t1r.
 Write tasks/ROLE.done.md with deliverables, verification, blockers and commits, then notify t1j through hc send.
+Commit completion reports with the feature they describe; keep transient runtime state and media out of Git. Executive Producer changes require independent review by another department.
 
 ## Product and safety
 Build a real local-first movie studio website with persistent backend, projects, screenplay workflow, continuity bibles, shot planning/storyboards, controlled Higgsfield jobs, review and downloadable final media. Clearly label unavailable integrations and unverified results.

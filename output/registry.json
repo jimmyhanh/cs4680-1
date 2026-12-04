@@ -2,6 +2,7 @@
   "studio": "AI Cinema Studio",
   "repository": "https://github.com/jimmyhanh/cs4680-1.git",
   "phase": "initialization",
+  "as_of": "2026-12-04",
   "approved_generation_budget": 0,
   "external_deployment_authorized": false,
   "agents": [
@@ -12,6 +13,6 @@
     {"role":"QA and DevOps Engineer","pane":5,"herdr_id":"t1r","task":"tasks/quality.md","status":"assigned"}
   ],
   "projects": [],
-  "blockers": ["Git TLS certificate verification fails", "GitHub CLI authentication invalid in sandbox; connector permissions under review", "FFmpeg/ffprobe not on PATH", "Higgsfield credentials and budget not configured"],
-  "notes": ["Herdr hc 0.1.23 found at installed absolute path; commands require sandbox access.", "No paid generations submitted and no movies claimed complete."]
+  "blockers": ["FFmpeg/ffprobe not on PATH", "Higgsfield credentials and budget not configured", "No text-generation provider configured", "Independent implementation reviews and CI pending"],
+  "notes": ["Herdr hc 0.1.23 verified and five roles registered; commands require sandbox access.", "GitHub CLI authenticated outside sandbox; ADMIN permission verified. Git transport succeeds with per-command Windows schannel certificate validation. TLS verification remains enabled.", "This is a dated coordination snapshot, not live runtime status.", "No paid generations submitted and no movies claimed complete."]
 }
