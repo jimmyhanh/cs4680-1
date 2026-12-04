@@ -210,24 +210,40 @@ def current_revs(bundle):
 
 
 def prompt_errors(bundle, shots):
-    """§7 integrity of the CURRENT prompt package per shot.
+    """§7 integrity of prompt packages.
 
-    Older prompt_revs are history (§3) and are never re-checked. The latest package is checked only
-    while every input it records is still at the recorded rev; if an input has moved on, the package
-    is stale (§3.4: the shot must be continuity_stale and the package rebuilt), which is not an error
-    that may block that rebuild.
+    Every package (history included) must target an existing shot, storyboard frame or reference
+    request, and every recorded input must name an existing entity at a rev no newer than its
+    current rev. Unknown IDs and future revs are errors: they are not history, and they must never
+    reach the stale skip below.
+
+    Only the latest package per shot is compared with a fresh assembly, and only while all its
+    inputs are at their current rev. Older prompt_revs are history (§3). A latest package whose
+    inputs are older than current is stale (§3.4, rebuild required), which must not block the rebuild.
     """
     if "project" not in bundle:
         return []
     errs = []
     revs = current_revs(bundle)
+    sb = bundle.get("storyboard", {})
+    targets = set(shots) | {f["id"] for f in sb.get("frames", [])} | {i for i, g in raw_ids(bundle) if g == "reference_requests"}
     latest = {}
     for pk in bundle.get("prompts", []):
+        where = f"prompt for {pk['shot_id']} rev {pk['prompt_rev']}"
+        if pk["shot_id"] not in targets:
+            errs.append(f"{where}: unknown target {pk['shot_id']}")
+        for inp in pk.get("inputs", []):
+            if inp["entity_id"] not in revs:
+                errs.append(f"{where}: unknown input reference {inp['entity_id']}")
+            elif revs[inp["entity_id"]] is not None and inp["rev"] > revs[inp["entity_id"]]:
+                errs.append(f"{where}: input {inp['entity_id']} rev {inp['rev']} is newer than current rev {revs[inp['entity_id']]}")
         if pk["shot_id"] in shots and pk["prompt_rev"] >= latest.get(pk["shot_id"], {}).get("prompt_rev", 0):
             latest[pk["shot_id"]] = pk
+    if errs:
+        return errs
     for shot_id, pk in sorted(latest.items()):
-        if any(revs.get(i["entity_id"]) != i["rev"] for i in pk.get("inputs", [])):
-            continue
+        if any(inp["rev"] < revs[inp["entity_id"]] for inp in pk.get("inputs", []) if revs[inp["entity_id"]] is not None):
+            continue  # stale: rebuild required, not an integrity error
         expected = assemble_prompt(bundle, shots[shot_id])
         if pk["sections"] != expected["sections"] or pk["prompt"] != expected["prompt"]:
             errs.append(f"prompt for {shot_id} rev {pk['prompt_rev']} is not the deterministic assembly (§7)")
