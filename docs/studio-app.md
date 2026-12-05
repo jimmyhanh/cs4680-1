@@ -76,3 +76,20 @@ The database and downloaded media live in `STUDIO_DATA_DIR` (default `./data`). 
 - **Studio:** `GET /status`, `GET /agents`, `GET /agents/:address/screen`, `GET /github`, `GET /audit`, `GET /events` (SSE)
 
 State-changing requests must send the header `x-studio-request: 1`. The session cookie is HttpOnly and SameSite=Strict, and is marked Secure in production.
+
+## Streamlit companion deployment (optional)
+
+This repository includes a lightweight Streamlit companion app at `streamlit/streamlit_app.py`. It does **not** replace the Node backend; it calls an already running AI Cinema Studio API.
+
+- Local run:
+  - `pip install -r streamlit/requirements.txt`
+  - `streamlit run streamlit/streamlit_app.py`
+  - Set `STUDIO_API_BASE_URL` (or use sidebar input) to your API origin, e.g. `http://127.0.0.1:4680` or `https://<your-api>.onrender.com`.
+- Streamlit Cloud:
+  - Main file path: `streamlit/streamlit_app.py`
+  - Python dependencies file: `streamlit/requirements.txt`
+  - Add secrets in Streamlit settings, for example:
+    - `API_BASE_URL = "https://<your-api>.onrender.com"`
+    - `OWNER_PASSWORD = "<owner password>"` (optional; can be typed in UI)
+
+Keep provider keys and owner credentials in host secret managers only; never commit them.

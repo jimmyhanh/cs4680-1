@@ -1,4 +1,6 @@
 /** Typed client for the studio API. Credentials never reach the browser: everything goes through /api. */
+const API_BASE = String(import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -14,7 +16,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(`${API_BASE}${url}`, {
     method,
     credentials: 'same-origin',
     headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(method !== 'GET' ? { 'x-studio-request': '1' } : {}) },
